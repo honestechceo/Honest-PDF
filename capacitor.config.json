@@ -1,0 +1,7 @@
+{
+  "appId": "com.honestech.pdfeditor",
+  "appName": "Honest PDF",
+  "webDir": "www",
+  "server": { "iosScheme": "capacitor" },
+  "ios": { "scrollEnabled": false }
+}

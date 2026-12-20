@@ -1,0 +1,169 @@
+# Builds the Honest PDF iPhone and iPad app (Capacitor) on GitHub's Macs. Same setup as the 10mm repo.
+#  - Pull requests: a quick compile check for the iPhone simulator (no Apple account needed).
+#  - main, or "Run workflow" by hand: once the Apple secrets below are added, it signs the app
+#    and uploads it to App Store Connect, where it shows up in TestFlight a few minutes later.
+# Repo secrets (Settings → Secrets and variables → Actions). Use the SAME values as the 10mm repo,
+# so this build reuses the same App Store certificate:
+#   APPLE_TEAM_ID   10-character Team ID (developer.apple.com → Membership details)
+#   ASC_KEY_ID      App Store Connect API key ID     (Users and Access → Integrations → App Store Connect API, role Admin)
+#   ASC_ISSUER_ID   the Issuer ID shown above that key list
+#   ASC_KEY_P8      the downloaded AuthKey_XXXX.p8 file's full text
+name: iPhone app
+on:
+  pull_request:
+    paths: ["web/**", "app/**", "plugins/**", "assets/**", "ci/**", "scripts/**", "package.json", "capacitor.config.json", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["web/**", "app/**", "plugins/**", "assets/**", "ci/**", "scripts/**", "package.json", "capacitor.config.json", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to TestFlight (needs the Apple secrets)"
+        type: boolean
+        default: true
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  APP_VERSION: "1.0"
+  BUNDLE_ID: com.honestech.pdfeditor
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+      - name: Signed upload or check build?
+        id: mode
+        run: |
+          up=false
+          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+            if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.upload }}" = "true" ]; }; then up=true; fi
+          elif [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "::notice::Apple secrets aren't added yet, so this run only checks that the app builds."
+          fi
+          echo "upload=$up" >> "$GITHUB_OUTPUT"
+      - name: App files (www/)
+        run: |
+          SELFTEST=$([ "${{ steps.mode.outputs.upload }}" = true ] && echo 0 || echo 1) node scripts/prepare-web.mjs
+          ls www
+      - name: Make the Xcode project
+        run: |
+          BUILD=$((100 + ${{ github.run_number }}))
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          npx cap add ios
+          python3 ci/ios_setup.py "$BUNDLE_ID" "$APP_VERSION" "$BUILD"
+          npx cap sync ios
+      - name: Check build (iPhone simulator, unsigned)
+        if: steps.mode.outputs.upload != 'true'
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build > "$RUNNER_TEMP/check.log" 2>&1 || { grep -E "error:" "$RUNNER_TEMP/check.log" | sort -u | tail -25 | while IFS= read -r l; do echo "::error::${l:0:900}"; done; tail -60 "$RUNNER_TEMP/check.log"; exit 1; }
+          tail -20 "$RUNNER_TEMP/check.log"
+          echo "::notice::The app builds. Add the 4 Apple secrets (same as the 10mm repo) to upload to TestFlight."
+      - name: Start the app on a simulated iPhone
+        if: steps.mode.outputs.upload != 'true'
+        timeout-minutes: 18
+        run: |
+          set -o pipefail
+          APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/*.app | head -1); echo "$APP"; ls "$APP/Frameworks" || true
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b > /dev/null
+          xcrun simctl install "$DEV" "$APP"
+          (xcrun simctl launch --console-pty "$DEV" "$BUNDLE_ID" > "$RUNNER_TEMP/app.log" 2>&1 &) ; sleep 45
+          xcrun simctl io "$DEV" screenshot "$RUNNER_TEMP/app.png"
+          grep -a "\[pdf\]\|\[page\]\|rror" "$RUNNER_TEMP/app.log" | cut -c1-400 | head -40 || true
+          # app/selftest.js opens, edits, saves and re-reads a PDF inside the real app, then opens the share sheet
+          if grep -qa "\[pdf\] selftest ok" "$RUNNER_TEMP/app.log"; then echo "::notice::Opening, drawing and saving a PDF works in the app."; else echo "::error::The PDF self-test did not pass."; head -c 5000 "$RUNNER_TEMP/app.log"; exit 1; fi
+          if xcrun simctl spawn "$DEV" launchctl list | grep -q "$BUNDLE_ID"; then echo "::notice::The app starts and stays open."; else echo "::error::The app closed by itself."; tail -60 "$RUNNER_TEMP/app.log"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.upload != 'true' && !cancelled()
+        with:
+          name: app-screen
+          path: |
+            ${{ runner.temp }}/app.png
+            ${{ runner.temp }}/app.log
+          if-no-files-found: ignore
+      - name: App Store certificate and profile
+        if: steps.mode.outputs.upload == 'true'
+        run: |
+          set -o pipefail
+          KEYDIR="$RUNNER_TEMP/keys"; mkdir -p "$KEYDIR"
+          KEY="$KEYDIR/AuthKey_${ASC_KEY_ID}.p8"
+          # rebuild the key file from its text, whatever happened to the line breaks when it was pasted
+          body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/\\n//g' -e 's/-----[A-Z ]*-----//g' | tr -d ' \r\n\t')
+          { echo "-----BEGIN PRIVATE KEY-----"; printf '%s\n' "$body" | fold -w 64; echo "-----END PRIVATE KEY-----"; } > "$KEY"
+          if ! openssl pkey -in "$KEY" -noout 2>/dev/null; then
+            echo "::error::The ASC_KEY_P8 secret isn't a complete Apple key (${#body} key characters found; a full key has about 200). Copy ALL of the AuthKey .p8 file into the ASC_KEY_P8 secret again."
+            exit 1
+          fi
+          echo "ASC_KEY_PATH=$KEY" >> "$GITHUB_ENV"
+          ASC_KEY_PATH="$KEY" python3 ci/signing.py
+      - name: Archive, sign and upload to App Store Connect
+        if: steps.mode.outputs.upload == 'true'
+        run: |
+          set -o pipefail
+          show_errors() { grep -E "error:|Error|failed|No profiles|No signing|requires a provisioning|not registered|Provisioning" "$1" | grep -v "warning:" | sort -u | tail -25 | while IFS= read -r l; do echo "::error::${l:0:900}"; done; tail -60 "$1"; }
+          # the App target signs with the App Store certificate and profile made in the step above
+          python3 - <<'PY'
+          import os, re
+          p = "ios/App/App.xcodeproj/project.pbxproj"; s = open(p).read()
+          team, prof = os.environ["APPLE_TEAM_ID"], os.environ["PROFILE_NAME"]
+          blocks = [b for b in re.findall(r"buildSettings = \{[^{}]*\}", s) if "INFOPLIST_FILE = App/Info.plist;" in b]
+          assert len(blocks) == 2, len(blocks)
+          for b in blocks:
+              nb = re.sub(r"\n\s*(CODE_SIGN_STYLE|DEVELOPMENT_TEAM|CODE_SIGN_IDENTITY|PROVISIONING_PROFILE_SPECIFIER)(\[[^\]]*\])? = [^;]*;", "", b)
+              nb = nb.replace("buildSettings = {", f'buildSettings = {{\n\t\t\t\tCODE_SIGN_STYLE = Manual;\n\t\t\t\tDEVELOPMENT_TEAM = {team};\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{prof}";', 1)
+              s = s.replace(b, nb)
+          open(p, "w").write(s)
+          PY
+          echo "Version $APP_VERSION ($BUILD)"
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $SIGN_KEYCHAIN" \
+            MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$BUILD" archive > "$RUNNER_TEMP/archive.log" 2>&1 || { show_errors "$RUNNER_TEMP/archive.log"; exit 1; }
+          tail -30 "$RUNNER_TEMP/archive.log"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict><key>${BUNDLE_ID}</key><string>${PROFILE_NAME}</string></dict>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/out" \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > "$RUNNER_TEMP/export.log" 2>&1 || { show_errors "$RUNNER_TEMP/export.log"; exit 1; }
+          tail -30 "$RUNNER_TEMP/export.log"
+          echo "::notice::Uploaded version $APP_VERSION ($BUILD). It appears in App Store Connect → TestFlight after Apple finishes processing (usually 5-20 minutes)."
+      - name: What Apple says about the builds
+        if: steps.mode.outputs.upload == 'true' && !cancelled()
+        continue-on-error: true
+        timeout-minutes: 16
+        run: python3 scripts/build_status.py
+      - name: Clean up the keys
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/keys" "$RUNNER_TEMP/signing"
+          [ -n "$SIGN_KEYCHAIN" ] && security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null || true

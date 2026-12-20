@@ -1,0 +1,13 @@
+{
+  "name": "honest-pdf",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "www": "node scripts/prepare-web.mjs" },
+  "dependencies": {
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.6.0",
+    "@capacitor/ios": "^8.6.0",
+    "pdf-files": "file:plugins/pdffiles"
+  },
+  "devDependencies": { "@capacitor/cli": "^8.6.0" }
+}
