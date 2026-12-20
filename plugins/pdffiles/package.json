@@ -1,0 +1,8 @@
+{
+  "name": "pdf-files",
+  "version": "1.0.0",
+  "description": "Hands files between Honest PDF and the rest of the phone",
+  "private": true,
+  "files": ["ios", "Package.swift"],
+  "capacitor": { "ios": { "src": "ios" } }
+}
