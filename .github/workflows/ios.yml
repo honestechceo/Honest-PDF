@@ -84,7 +84,7 @@ jobs:
           DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b > /dev/null
           xcrun simctl install "$DEV" "$APP"
-          (xcrun simctl launch --console-pty "$DEV" "$BUNDLE_ID" > "$RUNNER_TEMP/app.log" 2>&1 &) ; sleep 45
+          (xcrun simctl launch --console-pty "$DEV" "$BUNDLE_ID" > "$RUNNER_TEMP/app.log" 2>&1 &) ; for i in $(seq 1 36); do grep -qa "\[pdf\] selftest" "$RUNNER_TEMP/app.log" && break; sleep 5; done; sleep 3
           xcrun simctl io "$DEV" screenshot "$RUNNER_TEMP/app.png"
           grep -a "\[pdf\]\|\[page\]\|rror" "$RUNNER_TEMP/app.log" | cut -c1-400 | head -40 || true
           # app/selftest.js opens, edits, saves and re-reads a PDF inside the real app, then opens the share sheet

@@ -1,5 +1,7 @@
 // PDF editor. Pages are drawn by pdf.js; the saved file is written by pdf-lib.
 // Objects live in "display points": page as seen upright, origin top left, y down, 72 per inch.
+// Safari can't loop over a ReadableStream yet, and pdf.js reads page text that way
+if (typeof ReadableStream !== 'undefined' && !ReadableStream.prototype[Symbol.asyncIterator]) ReadableStream.prototype[Symbol.asyncIterator] = async function* () { const r = this.getReader(); try { for (;;) { const { done, value } = await r.read(); if (done) return; yield value; } } finally { r.releaseLock(); } };
 import * as pdfjs from './lib/pdf.js';
 const L = window.PDFLib, $ = i => document.getElementById(i);
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./lib/pdf.worker.js', import.meta.url).href;
@@ -484,14 +486,14 @@ const dl = window.claude?.use ? window.claude.use('downloads') : Promise.resolve
 async function saveDlg(pages = S.pages) {
   if (!pages.length) return; select(null); const part = pages !== S.pages, cov = pages.some(p => p.objs.some(o => o.role === 'cover'));
   const nm = h('input', { type: 'text', id: 'fn', value: part ? fileName.replace(/\.pdf$/i, '') + ' - pages.pdf' : fileName, autocomplete: 'off' }), ck = h('input', { type: 'checkbox', id: 'perm' });
-  const body = h('div', {}, h('label', { for: 'fn' }, 'File name'), nm, cov ? h('label', { class: 'ck' }, ck, h('span', {}, 'Permanently remove what’s under covered areas. Turn this on for private details. Those pages are saved as pictures, so their text can’t be selected. If it’s off, the original words can still be copied out of the file.')) : null);
+  const ex = window.pdfApp?.saveExtra?.(), body = h('div', {}, h('label', { for: 'fn' }, 'File name'), nm, ex?.el ?? null, cov ? h('label', { class: 'ck' }, ck, h('span', {}, 'Permanently remove what’s under covered areas. Turn this on for private details. Those pages are saved as pictures, so their text can’t be selected. If it’s off, the original words can still be copied out of the file.')) : null);
   if (!await ask(part ? 'Save selected pages' : 'Save PDF', '', [['Cancel', 0], ['Save', 1, 'go']], body)) return;
   let name = nm.value.trim() || 'Edited.pdf'; if (!/\.pdf$/i.test(name)) name += '.pdf'; if (!part) { fileName = name; buttons(); keep(); }
   toast('Building your PDF…', 120000); let bytes;
   try { bytes = await build(pages, ck.checked); } catch (e) { console.error(e); return toast('This PDF couldn’t be saved. Your edits are still here.', 7000); }
   const d = await dl; if (!d) return toast('Saving isn’t available in this view.', 8000);
   $('toast').hidden = true;
-  try { await d.save({ filename: name, data: new Blob([bytes], { type: 'application/pdf' }) }); toast('Saved ' + name); }
+  try { await d.save({ filename: name, data: new Blob([bytes], { type: 'application/pdf' }), ...(ex?.get?.() || {}) }); toast('Saved ' + name); }
   catch (e) { toast({ declined: 'Not saved. Tap Save to try again.', rate_limited: 'A save is already open. Finish that one first.', host_unavailable: 'This version of the app can’t save files.', too_large: 'This file is too large to save here.' }[e.code] || 'Saving isn’t available in this view.', 7000); }
 }
 
@@ -524,5 +526,5 @@ addEventListener('keydown', e => {
   else if (sel && k.startsWith('arrow')) { e.preventDefault(); const [p, o] = find(sel), n = e.shiftKey ? 10 : 1; o.cx += (k === 'arrowright') * n - (k === 'arrowleft') * n; o.cy += (k === 'arrowdown') * n - (k === 'arrowup') * n; commit(); objs(p); }
 });
 
-try { let ok = false; try { ok = await restore(); } catch (e) { console.warn('draft', e); } if (!ok) { for (const k in M) delete M[k]; await sample(); } fit(); setTool('move'); window.pdfEditor = { open: openFiles, build: () => build(S.pages, false) }; dispatchEvent(new Event('pdf-ready')); }
+try { let ok = false; try { ok = await restore(); } catch (e) { console.warn('draft', e); } if (!ok) { for (const k in M) delete M[k]; await sample(); } fit(); setTool('move'); window.pdfjsTest = async b => { const k = pdfjs.getDocument({ data: b, wasmUrl: WASM }), t = await (await (await k.promise).getPage(1)).getTextContent(); k.destroy(); return t.items.map(i => i.str).join(' '); }; window.pdfEditor = { open: openFiles, toast, build: () => build(S.pages, false) }; dispatchEvent(new Event('pdf-ready')); }
 catch (e) { console.error('[pdf] start failed', e?.stack || e); $('insp').replaceChildren(h('p', {}, 'The editor couldn’t start here. Try reloading, or open the page in an up-to-date browser.')); }
