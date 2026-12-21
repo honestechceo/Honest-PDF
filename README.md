@@ -1,6 +1,6 @@
 # Honest PDF
 
-A free PDF editor for iPhone and iPad. No accounts, ads or tracking; files stay on the device.
+A free PDF editor for iPhone and iPad, with a one-time Pro unlock (`com.honestech.pdfeditor.pro`: scanning, searchable scans, password lock). No accounts, ads or tracking; files stay on the device.
 
 - `web/` is the editor: `index.html` (screen), `app.js` (everything it does), `lib/` (pdf.js draws pages, pdf-lib writes files).
 - `app/native.js` connects it to iOS: Save opens the share sheet, and PDFs from other apps open here. `plugins/pdffiles` is the small iOS plugin behind it.

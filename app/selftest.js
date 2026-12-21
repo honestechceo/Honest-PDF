@@ -9,6 +9,13 @@ addEventListener("pdf-ready", async () => {
     const bytes = await window.pdfEditor.build(), data = await window.pdfB64(new Blob([bytes]));
     const { url } = await window.pdfFiles.stage({ name: "Self test.pdf", data }), back = await window.pdfFiles.read({ url });
     if (back.data !== data || back.name !== "Self test.pdf") throw new Error("the file changed on the way");
+    const locked = await window.pdfFiles.stage({ name: "Locked.pdf", data, password: "test1234" }), lk = atob((await window.pdfFiles.read({ url: locked.url })).data);
+    if (!lk.includes("/Encrypt")) throw new Error("the password lock was not added");
+    console.log("[pdf] password lock ok");
+    const c2 = document.createElement("canvas"); c2.width = 850; c2.height = 1100; const g = c2.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 850, 1100); g.fillStyle = "#000"; g.font = "40px sans-serif"; g.fillText("Invoice 1042", 80, 120);
+    const scanned = await window.pdfScanToPdf([{ data: c2.toDataURL("image/jpeg").split(",")[1], w: 850, h: 1100, lines: [{ t: "Invoice 1042", x: .094, y: .875, w: .3, h: .04 }] }]);
+    const sd = await window.pdfjsTest(scanned); if (!sd.includes("Invoice 1042")) throw new Error("scanned text is not searchable: " + sd);
+    console.log("[pdf] scan to searchable PDF ok");
     const A = window.Capacitor.registerPlugin("App"); await A.getInfo();
     console.log("[pdf] selftest ok, " + bytes.length + " bytes");
     document.getElementById("save").click(); await wait(600); document.querySelector("#dlg .go").click();   // leaves the share sheet up for the screenshot
