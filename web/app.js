@@ -1,5 +1,7 @@
 // PDF editor. Pages are drawn by pdf.js; the saved file is written by pdf-lib.
 // Objects live in "display points": page as seen upright, origin top left, y down, 72 per inch.
+// Safari can't loop over a ReadableStream yet, and pdf.js reads page text that way
+if (typeof ReadableStream !== 'undefined' && !ReadableStream.prototype[Symbol.asyncIterator]) ReadableStream.prototype[Symbol.asyncIterator] = async function* () { const r = this.getReader(); try { for (;;) { const { done, value } = await r.read(); if (done) return; yield value; } } finally { r.releaseLock(); } };
 import * as pdfjs from './lib/pdf.js';
 const L = window.PDFLib, $ = i => document.getElementById(i);
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./lib/pdf.worker.js', import.meta.url).href;

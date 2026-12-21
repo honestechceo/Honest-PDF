@@ -19,5 +19,5 @@ addEventListener("pdf-ready", async () => {
     const A = window.Capacitor.registerPlugin("App"); await A.getInfo();
     console.log("[pdf] selftest ok, " + bytes.length + " bytes");
     document.getElementById("save").click(); await wait(600); document.querySelector("#dlg .go").click();   // leaves the share sheet up for the screenshot
-  } catch (e) { console.log("[pdf] selftest FAILED " + (e && (e.stack || e.message))); }
+  } catch (e) { console.log("[pdf] selftest FAILED " + (e && e.message) + " | " + (e && e.stack)); }
 }, { once: true });
