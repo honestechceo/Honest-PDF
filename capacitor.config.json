@@ -2,6 +2,20 @@
   "appId": "com.honestech.pdfeditor",
   "appName": "Honest PDF",
   "webDir": "www",
-  "server": { "iosScheme": "capacitor" },
-  "ios": { "scrollEnabled": false }
+  "server": {
+    "iosScheme": "capacitor"
+  },
+  "ios": {
+    "scrollEnabled": false
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "resetWhenUpdate": true,
+      "autoDeletePrevious": true,
+      "autoDeleteFailed": true,
+      "statsUrl": "",
+      "appReadyTimeout": 15000
+    }
+  }
 }

@@ -58,6 +58,7 @@ jobs:
       - name: App files (www/)
         run: |
           SELFTEST=$([ "${{ steps.mode.outputs.upload }}" = true ] && echo 0 || echo 1) node scripts/prepare-web.mjs
+          node scripts/live-version.mjs
           ls www
       - name: Make the Xcode project
         run: |

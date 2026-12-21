@@ -5,6 +5,7 @@ A free PDF editor for iPhone and iPad, with a one-time Pro unlock (`com.honestec
 - `web/` is the editor: `index.html` (screen), `app.js` (everything it does), `lib/` (pdf.js draws pages, pdf-lib writes files).
 - `app/native.js` connects it to iOS: Save opens the share sheet, and PDFs from other apps open here. `plugins/pdffiles` is the small iOS plugin behind it.
 - `app/selftest.js` is only added to check builds. It draws, saves and re-reads a PDF in a simulated iPhone.
+- Live updates: every push to `main` that changes `web/` or `app/` is also published as a GitHub release (`live-update.yml`). Installed copies download it and switch over at the next start, without App Store review. Changes to `plugins/`, `ci/` or the app version need a new App Store build; phones on an older build ignore updates not made for them.
 - Every push to `main` that changes the app uploads a build to TestFlight once the Apple secrets are in. Raise `APP_VERSION` in `.github/workflows/ios.yml` for a new App Store version.
 
 ## One-time setup
