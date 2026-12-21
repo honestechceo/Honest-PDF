@@ -27,7 +27,7 @@ header h1{font-size:16px;font-weight:700;margin:0 6px;flex:1;white-space:nowrap;
 @media(max-width:560px){header button{padding:0 6px;min-width:40px}header .w{display:none}header button.go{padding:0 14px}}
 </style>
 <header>
-<button id="open" aria-label="Open a PDF"><svg class="i" viewBox="0 0 24 24"><path d="M3 18V5h6l2 3h10v10z"/></svg><span class="w">Open</span></button>
+<button id="open" aria-label="Files"><svg class="i" viewBox="0 0 24 24"><path d="M3 18V5h6l2 3h10v10z"/></svg><span class="w">Files</span></button>
 <h1 id="name">PDF editor</h1>
 <button id="undo" aria-label="Undo" disabled><svg class="i" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg></button>
 <button id="redo" aria-label="Redo" disabled><svg class="i" viewBox="0 0 24 24"><path d="m14 5 4 4-4 4M18 9H8a5 5 0 0 0 0 10h3"/></svg></button>
@@ -91,17 +91,20 @@ dialog h2{margin:0 0 10px;font-size:22px;line-height:1.15}dialog p{margin:0 0 14
 dialog .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px}
 dialog label{display:block;font-size:15px}dialog label.ck{display:flex;gap:12px;margin-top:14px;align-items:flex-start}
 .ck input{width:24px;height:24px;flex:none;accent-color:#101418}
-#pgD{width:min(900px,calc(100vw - 16px));height:calc(100% - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));padding:0;overflow:hidden}
-#pgD[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-#pgD .top{display:flex;align-items:center;padding:8px 8px 8px 18px}#pgD .top h2{margin:0;flex:1}
+#pgD,#homeD{width:min(900px,calc(100vw - 16px));height:calc(100% - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));padding:0;overflow:hidden}
+#pgD[open],#homeD[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}#homeD[open]{grid-template-rows:auto auto minmax(0,1fr) auto}
+#pgD .top,#homeD .top{display:flex;align-items:center;padding:8px 8px 8px 18px}#pgD .top h2,#homeD .top h2{margin:0;flex:1}
 #grid{overflow:auto;background:var(--desk);padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:16px;align-content:start}
 #grid button{flex-direction:column;padding:8px;height:auto;border-radius:12px;font-size:14px;justify-content:flex-start;background:none}
 #grid button[aria-pressed=true]{background:var(--hi);color:#101418;font-weight:700}
 .th{position:relative;background:#fff;box-shadow:0 1px 4px #0005;overflow:hidden;pointer-events:none}.th canvas{width:100%;height:100%;display:block}
-#pgD .bar{padding:8px;border-top:1px solid var(--line)}#pgD .bar button{flex-direction:column;gap:2px;font-size:13px;height:54px}
+#pgD .bar,#homeD .bar{padding:8px;border-top:1px solid var(--line)}#homeD .bar .row{justify-content:center;gap:8px}#homeD .bar button{padding:0 18px}
+.tabs{display:flex;gap:4px;padding:0 12px 8px;border-bottom:1px solid var(--line)}.tabs button{flex:1;border-radius:10px;font-weight:700;color:var(--dim)}.tabs button[aria-selected=true]{background:var(--hi);color:#101418}
+#docs{overflow:auto;padding:6px 8px}.dr{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line)}.do{flex:1;justify-content:flex-start;gap:12px;padding:8px;text-align:left;height:auto}.dt{width:48px;height:62px;flex:none;background:#fff;box-shadow:0 1px 3px #0004;overflow:hidden}.dt img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}.dn{display:grid;gap:2px}.dn b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dn small{font-size:14px;color:var(--dim)}.dx{color:var(--dim)}.de{color:var(--dim);padding:24px 12px;margin:0;text-align:center}#pgD .bar button{flex-direction:column;gap:2px;font-size:13px;height:54px}
 #pad{width:100%;height:190px;background:#fff;border:1px solid var(--line);border-radius:12px;touch-action:none;display:block;cursor:crosshair}
 #toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:12px;font-size:15px;width:max-content;max-width:calc(100vw - 32px);z-index:9}
 </style>
+<dialog id="homeD" aria-labelledby="homeH"><div class="top"><h2 id="homeH">Files</h2><button id="homeX">Close</button></div><div class="tabs" role="tablist"><button role="tab" id="tabP" aria-selected="true">In progress</button><button role="tab" id="tabR" aria-selected="false">Recent</button></div><div id="docs"></div><div class="bar"><div class="row" id="homeB"><button class="go" id="homeOpen">Open a file</button></div></div></dialog>
 <dialog id="pgD" aria-label="Pages"><div class="top"><h2>Pages</h2><button id="pgX">Done</button></div><div id="grid"></div><div class="bar"><div class="row" id="pgB"></div></div></dialog>
 <dialog id="sgD" aria-labelledby="sgH"><h2 id="sgH">Sign here</h2><canvas id="pad" aria-label="Signature area"></canvas><div class="acts" id="sgA"></div></dialog>
 <dialog id="dlg"></dialog>

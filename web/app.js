@@ -20,7 +20,7 @@ const icon = d => { const t = h('template', { html: `<svg class="i" viewBox="0 0
 /* ---------- state ---------- */
 const M = {};                 // sources: id -> {bytes,name,doc,pages,sizes,locked,form,fields}
 let assets = {};              // id -> data URL
-let S = { pages: [], vals: {} }, main = '', fileName = 'PDF editor', isSample = false;
+let S = { pages: [], vals: {} }, main = '', fileName = 'PDF editor', isSample = false, docId = null, dirty = false;
 let hist = [], hi = 0, sel = null, field = null, tool = 'move', z = 1;
 const pref = { text: { size: 14, font: 'sans', color: '#101418' }, ink: { color: '#1d3fbb', sw: 2 }, shape: { color: '#c8102e', sw: 2 }, mark: { color: '#ffd400' }, cover: { color: '#ffffff' }, tick: { color: '#101418' } };
 
@@ -30,13 +30,13 @@ const find = id => { for (const p of S.pages) for (const o of p.objs) if (o.id =
 
 function commit() {
   hist.length = hi + 1; hist.push(JSON.stringify(S)); if (hist.length > 80) hist.shift(); hi = hist.length - 1;
-  isSample = false; buttons(); keep();
+  isSample = false; dirty = true; buttons(); keep();
 }
 function reset() { hist = [JSON.stringify(S)]; hi = 0; buttons(); }
 function buttons() { $('undo').disabled = hi < 1; $('redo').disabled = hi >= hist.length - 1; $('name').textContent = fileName; }
 function go(d) {
   if (!hist[hi + d]) return;
-  hi += d; S = JSON.parse(hist[hi]); sel = field = null; layout(); inspector(); buttons(); keep(); if ($('pgD').open) grid();
+  hi += d; S = JSON.parse(hist[hi]); dirty = true; sel = field = null; layout(); inspector(); buttons(); keep(); if ($('pgD').open) grid();
 }
 
 let tt; function toast(m, ms = 3500) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, ms); }
@@ -89,17 +89,19 @@ async function toPdf(file) {
 }
 async function openFiles(files, how) {
   files = [...files].filter(f => /pdf$|^image\//.test(f.type) || /\.pdf$/i.test(f.name)); if (!files.length) return toast('Choose a PDF, JPEG or PNG.');
-  if (!how) how = isSample || !S.pages.length ? 'new' : await ask('Open ' + (files.length > 1 ? files.length + ' files' : files[0].name), 'You already have a document open. Opening a new one closes it and drops any edits you haven’t saved.', [['Cancel', null], ['Add to end', 'add'], ['Open new', 'new', 'go']]);
-  if (!how) return;
+  how ||= 'new'; if ($('homeD').open) $('homeD').close();
+  const was = docId && dirty ? fileName : '';
   toast('Opening…', 60000); const got = [];
   try { for (const f of files) { const id = await addSource(await toPdf(f), f.name); got.push(id); } }
   catch (e) { console.warn(e); toast(e.say || (e.name === 'InvalidPDFException' ? 'That file isn’t a readable PDF.' : 'That file couldn’t be opened.'), 6000); if (!got.length) return; }
   if (how === 'new') {
-    const old = Object.keys(M).filter(k => !got.includes(k)); old.forEach(k => { M[k].doc.loadingTask.destroy(); delete M[k]; store('src-' + k, null); });
+    await leave(); Object.keys(M).filter(k => !got.includes(k)).forEach(unload);
+    docId = uid(); dirty = false; await meta(docId, { opened: Date.now(), saved: 0 });
     assets = {}; main = got[0]; fileName = files[0].name.replace(/\.\w+$/, '') + '.pdf'; S = { pages: got.flatMap(pagesOf), vals: {} }; isSample = false; sel = field = null; reset(); fit(); $('view').scrollTop = 0; keep();
   } else { S.pages.push(...got.flatMap(pagesOf)); commit(); layout(); if ($('pgD').open) grid(); }
   setTool('move');
-  toast(got.some(g => M[g].locked) ? 'Opened. This file is protected, so its pages will save as pictures.' : 'Opened');
+  if (how === 'new') { flush(); thumb(); }
+  toast(got.some(g => M[g].locked) ? 'Opened. This file is protected, so its pages will save as pictures.' : was && how === 'new' ? 'Opened. Your changes to ' + was + ' are in Files, under In progress.' : 'Opened', was ? 5000 : 3500);
 }
 
 async function sample() {
@@ -352,7 +354,7 @@ function inspector() {
     if (f.type !== 'pick') inp.value = v; return I.replaceChildren(h('p', {}, f.label), inp, h('div', { class: 'row' }, h('button', { class: 'go', onclick: () => select(null) }, 'Done')));
   }
   if (!o) {
-    const kids = [h('p', {}, isSample && tool === 'move' ? 'This is a sample to try. Tap the folder to open your own PDF or photo.' : HINT[tool])];
+    const kids = [h('p', {}, isSample && tool === 'move' ? 'This is a sample to try. Tap Files to open your own PDF or photo.' : HINT[tool])];
     const pk = { draw: 'ink', box: 'shape', oval: 'shape', line: 'shape', arrow: 'shape', mark: 'mark', cover: 'cover', check: 'tick', x: 'tick' }[tool];
     if (pk) { const q = pref[pk], set = k => v => { q[k] = v; inspector(); }; kids.push(h('div', { class: 'row' }, ...colors(q.color, set('color'), pk === 'mark' ? MARKS : pk === 'cover' ? ['#ffffff', '#101418'] : COLORS), ...(q.sw ? [hr(), ...step('Thickness', q.sw, set('sw'), .5, 20, q.sw < 2 ? .5 : 1)] : []))); }
     return I.replaceChildren(...kids);
@@ -493,7 +495,7 @@ async function saveDlg(pages = S.pages) {
   try { bytes = await build(pages, ck.checked); } catch (e) { console.error(e); return toast('This PDF couldn’t be saved. Your edits are still here.', 7000); }
   const d = await dl; if (!d) return toast('Saving isn’t available in this view.', 8000);
   $('toast').hidden = true;
-  try { await d.save({ filename: name, data: new Blob([bytes], { type: 'application/pdf' }), ...(ex?.get?.() || {}) }); toast('Saved ' + name); }
+  try { await d.save({ filename: name, data: new Blob([bytes], { type: 'application/pdf' }), ...(ex?.get?.() || {}) }); toast('Saved ' + name); if (!part) { dirty = false; await meta(docId, { saved: Date.now() }); flush(); } }
   catch (e) { toast({ declined: 'Not saved. Tap Save to try again.', rate_limited: 'A save is already open. Finish that one first.', host_unavailable: 'This version of the app can’t save files.', too_large: 'This file is too large to save here.' }[e.code] || 'Saving isn’t available in this view.', 7000); }
 }
 
@@ -501,17 +503,73 @@ async function saveDlg(pages = S.pages) {
 const idb = new Promise(r => { try { const q = indexedDB.open('pdfed', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => r(q.result); q.onerror = q.onblocked = () => r(null); } catch { r(null); } });
 async function store(k, v) { try { const d = await idb; if (!d) return; const s = d.transaction('kv', 'readwrite').objectStore('kv'); v === null ? s.delete(k) : s.put(v, k); } catch { } }
 async function load(k) { const d = await idb; return d && new Promise(r => { try { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch { r(null); } }); }
-let kt; const flush = () => { clearTimeout(kt); kt = 0; store('draft', { S: JSON.stringify(S), main, fileName, isSample, assets: { ...assets }, srcs: Object.keys(M) }); }; function keep() { clearTimeout(kt); kt = setTimeout(flush, 400); }
+let how = null;
+/* ---------- documents kept on this device (Files: In progress and Recent) ---------- */
+// "docs" lists every document: {id, name, opened, updated, saved, dirty, pages, srcs, thumb}. "doc-<id>" holds its edits, "src-<id>" each original file.
+let docs = [];
+const listed = async () => docs = (await load('docs')) || [];
+async function meta(id, ch) {
+  if (!id) return; let m = docs.find(d => d.id === id); if (!m) docs.unshift(m = { id, opened: Date.now(), saved: 0 }); Object.assign(m, ch);
+  const keepN = 40, extra = docs.filter(d => !d.dirty).sort((a, b) => (b.updated || b.opened) - (a.updated || a.opened)).slice(keepN);   // the oldest finished ones go first
+  for (const d of extra) await forget(d.id, true);
+  store('docs', docs);
+}
+let kt; const flush = () => {
+  clearTimeout(kt); kt = 0; if (isSample || !S.pages.length) return;
+  if (!docId) { docId = uid(); docs.unshift({ id: docId, opened: Date.now(), saved: 0 }); }
+  const srcs = Object.keys(M); store('doc-' + docId, { S: JSON.stringify(S), main, fileName, assets: { ...assets }, srcs }); store('cur', docId);
+  meta(docId, { name: fileName, updated: Date.now(), dirty, pages: S.pages.length, srcs });
+}; function keep() { clearTimeout(kt); kt = setTimeout(flush, 400); }
 addEventListener('pagehide', () => kt && flush()); document.addEventListener('visibilitychange', () => document.hidden && kt && flush());
+function unload(k) { M[k].doc.loadingTask.destroy(); delete M[k]; }
+async function thumb() {                     // a small picture of page 1 for the Files list
+  const p = S.pages[0]; if (!p || !docId || isSample) return;
+  try { const [pg, rotation] = await view(p), vp = pg.getViewport({ scale: 132 / size(p)[0], rotation }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await pg.render({ canvas: c, viewport: vp }).promise; await meta(docId, { thumb: c.toDataURL('image/jpeg', .7) }); } catch { }
+}
+async function leave() { if (kt || (docId && !isSample && S.pages.length)) { flush(); await thumb(); } }
+async function show(id) {                   // open a kept document
+  const d = await load('doc-' + id); if (!d) { toast('That document couldn’t be found.'); await forget(id, true); return false; }
+  const s = JSON.parse(d.S), got = {};
+  for (const k of d.srcs) { if (M[k]) { got[k] = 1; continue; } const b = await load('src-' + k); if (b) { await addSource(b.bytes, b.name, k); got[k] = 1; } else if (s.pages.some(p => p.src === k)) { toast('Part of that document is missing.'); return false; } }
+  Object.keys(M).filter(k => !got[k]).forEach(unload);
+  docId = id; assets = d.assets; main = d.main; fileName = d.fileName; S = s; isSample = false; sel = field = null; dirty = !!docs.find(x => x.id === id)?.dirty;
+  reset(); store('cur', id); await meta(id, { opened: Date.now() }); return true;
+}
+async function forget(id, quiet) {          // removes a document, and any original file no other document uses
+  const m = docs.find(d => d.id === id); docs = docs.filter(d => d.id !== id); store('doc-' + id, null);
+  const used = new Set(docs.flatMap(d => d.srcs || []).concat(Object.keys(M).filter(() => id !== docId)));
+  for (const k of m?.srcs || []) if (!used.has(k)) store('src-' + k, null);
+  if (!quiet) store('docs', docs);
+}
 async function restore() {
-  const d = await load('draft'); if (!d || d.isSample) return false; const s = JSON.parse(d.S);
-  for (const id of d.srcs) { const b = await load('src-' + id); if (b) await addSource(b.bytes, b.name, id); else if (s.pages.some(p => p.src === id)) return false; }
-  assets = d.assets; main = d.main; fileName = d.fileName; S = s; reset(); return S.pages.length > 0;
+  await listed();
+  const old = await load('draft');          // builds before Files kept one draft only
+  if (old) { store('draft', null); if (!old.isSample) { const id = uid(); store('doc-' + id, old); docs.unshift({ id, name: old.fileName, opened: Date.now(), updated: Date.now(), saved: 0, dirty: true, srcs: old.srcs, pages: JSON.parse(old.S).pages.length }); store('docs', docs); store('cur', id); } }
+  const cur = await load('cur'); return !!(cur && docs.some(d => d.id === cur) && await show(cur) && S.pages.length);
 }
 
+/* ---------- Files screen ---------- */
+let tab = 'prog';
+const ago = t => { const m = Math.round((Date.now() - t) / 6e4); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const hr = Math.round(m / 60); if (hr < 24) return hr + (hr === 1 ? ' hour ago' : ' hours ago'); const d = new Date(t); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+function home() {
+  const prog = docs.filter(d => d.dirty).sort((a, b) => b.updated - a.updated), rec = [...docs].sort((a, b) => Math.max(b.opened, b.updated || 0) - Math.max(a.opened, a.updated || 0)), list = tab === 'prog' ? prog : rec;
+  $('tabP').textContent = 'In progress' + (prog.length ? ' (' + prog.length + ')' : ''); $('tabP').setAttribute('aria-selected', String(tab === 'prog')); $('tabR').setAttribute('aria-selected', String(tab === 'rec'));
+  $('docs').replaceChildren(...(list.length ? list.map(d => {
+    const sub = (d.id === docId ? 'Open now · ' : '') + (d.dirty ? 'Changed ' + ago(d.updated) + ', not saved' : d.saved ? 'Saved ' + ago(d.saved) : 'Opened ' + ago(d.opened)) + ' · ' + d.pages + (d.pages === 1 ? ' page' : ' pages');
+    const im = h('span', { class: 'dt' }); if (d.thumb?.startsWith('data:image/jpeg')) im.append(h('img', { src: d.thumb, alt: '' }));
+    return h('div', { class: 'dr' }, h('button', { class: 'do', onclick: async () => { if (d.id !== docId) { await leave(); toast('Opening…', 30000); if (await show(d.id)) { fit(); $('view').scrollTop = 0; setTool('move'); $('toast').hidden = true; } } $('homeD').close(); } }, im, h('span', { class: 'dn' }, h('b', {}, d.name || 'Untitled'), h('small', {}, sub))),
+      h('button', { class: 'dx', 'aria-label': 'Remove ' + (d.name || 'document'), onclick: async () => {
+        if (d.dirty && !await ask('Remove ' + (d.name || 'this document') + '?', 'Its changes haven’t been saved, so they’ll be gone. The original file isn’t affected.', [['Cancel', 0], ['Remove', 1, 'go']])) return;
+        await forget(d.id); if (d.id === docId) { docId = null; dirty = false; for (const k in M) unload(k); store('cur', null); if (!(docs[0] && await show(docs[0].id))) await sample(); fit(); setTool('move'); } home();
+      } }, icon('<path d="M6 6l12 12M18 6L6 18"/>')));
+  }) : [h('p', { class: 'de' }, tab === 'prog' ? 'Nothing in progress. Anything you change and haven’t saved yet shows up here, so you can come back to it.' : 'Files you open show up here.')]));
+}
+async function openHome() { select(null); await leave(); await listed(); tab = docs.some(d => d.dirty) ? tab : 'rec'; home(); if (!$('homeD').open) $('homeD').showModal(); }
+$('tabP').onclick = () => { tab = 'prog'; home(); }; $('tabR').onclick = () => { tab = 'rec'; home(); };
+$('homeX').onclick = () => $('homeD').close(); $('homeOpen').onclick = () => { how = 'new'; $('fOpen').click(); };
+
 /* ---------- wiring ---------- */
-let how = null;
-$('open').onclick = () => { how = null; $('fOpen').click(); };
+$('open').onclick = openHome;
 $('fOpen').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f, how); };
 $('save').onclick = () => saveDlg(); $('undo').onclick = () => go(-1); $('redo').onclick = () => go(1);
 $('zi').onclick = () => zoom(z * 1.3); $('zo').onclick = () => zoom(z / 1.3); $('zf').onclick = () => fit();
@@ -526,5 +584,5 @@ addEventListener('keydown', e => {
   else if (sel && k.startsWith('arrow')) { e.preventDefault(); const [p, o] = find(sel), n = e.shiftKey ? 10 : 1; o.cx += (k === 'arrowright') * n - (k === 'arrowleft') * n; o.cy += (k === 'arrowdown') * n - (k === 'arrowup') * n; commit(); objs(p); }
 });
 
-try { let ok = false; try { ok = await restore(); } catch (e) { console.warn('draft', e); } if (!ok) { for (const k in M) delete M[k]; await sample(); } fit(); setTool('move'); window.pdfjsTest = async b => { const k = pdfjs.getDocument({ data: b, wasmUrl: WASM }), t = await (await (await k.promise).getPage(1)).getTextContent(); k.destroy(); return t.items.map(i => i.str).join(' '); }; window.pdfEditor = { open: openFiles, toast, build: () => build(S.pages, false) }; dispatchEvent(new Event('pdf-ready')); }
+try { let ok = false; try { ok = await restore(); } catch (e) { console.warn('draft', e); } if (!ok) { for (const k in M) delete M[k]; await sample(); } fit(); setTool('move'); window.pdfjsTest = async b => { const k = pdfjs.getDocument({ data: b, wasmUrl: WASM }), t = await (await (await k.promise).getPage(1)).getTextContent(); k.destroy(); return t.items.map(i => i.str).join(' '); }; window.pdfEditor = { open: openFiles, toast, home: openHome, build: () => build(S.pages, false) }; dispatchEvent(new Event('pdf-ready')); }
 catch (e) { console.error('[pdf] start failed', e?.stack || e); $('insp').replaceChildren(h('p', {}, 'The editor couldn’t start here. Try reloading, or open the page in an up-to-date browser.')); }

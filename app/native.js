@@ -97,6 +97,7 @@
     const b = el("button", { id: "t-scan", "aria-pressed": "false", onclick: scan });
     b.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></svg>';
     b.append("Scan"); t.prepend(b);
+    const hb = document.getElementById("homeB"); if (hb) hb.prepend(el("button", { class: "line", id: "homeScan", onclick: () => { document.getElementById("homeD").close(); scan(); } }, "Scan paper"));
   });
   // a password field in the Save dialog (Pro)
   window.pdfApp = { saveExtra: () => {
