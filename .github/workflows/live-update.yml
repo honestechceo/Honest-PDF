@@ -1,0 +1,53 @@
+# Live update: publishes the app's web files so the iPhone app can update itself without App Store review.
+# Phones download it in the background and switch over the next time the app restarts.
+# Only App Store builds with the same native fingerprint take it (see scripts/live-version.mjs).
+name: Live update
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "app/**", "plugins/**", "scripts/prepare-web.mjs", "scripts/live-version.mjs", ".github/workflows/live-update.yml"]
+  workflow_dispatch:
+concurrency:
+  group: live-update
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: App files
+        run: |
+          npm install --no-audit --no-fund
+          node scripts/prepare-web.mjs
+          node scripts/live-version.mjs
+      - name: Zip and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          N=$(node -p "require('./www/live-version.json').n")
+          FP=$(node -p "require('./www/live-version.json').fp")
+          APP_VERSION=$(grep -oE 'APP_VERSION: "[0-9.]+"' .github/workflows/ios.yml | grep -oE '[0-9.]+')
+          TAG="live-$N"; VERSION="$APP_VERSION.$N"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::notice::$TAG is already published"; exit 0; fi
+          (cd www && zip -qr -X ../bundle.zip . -x '.*')
+          SUM=$(sha256sum bundle.zip | cut -d' ' -f1)
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/bundle.zip"
+          node -e "require('fs').writeFileSync('live.json', JSON.stringify({ n: $N, fp: '$FP', version: '$VERSION', url: '$URL', checksum: '$SUM', sha: '${GITHUB_SHA::7}' }))"
+          cat live.json
+          gh release create "$TAG" bundle.zip live.json --title "Live update $VERSION" --notes "Over-the-air update of the app's web files (commit ${GITHUB_SHA::7})." --latest
+          echo "::notice::Published live update $VERSION ($(du -h bundle.zip | cut -f1) zip). Phones switch to it the next time the app restarts."
+      - name: Keep only the last 5 live updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName,createdAt --jq '[.[] | select(.tagName | startswith("live-"))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' | while read -r t; do
+            gh release delete "$t" --cleanup-tag --yes && echo "removed $t"
+          done
