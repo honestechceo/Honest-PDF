@@ -46,7 +46,7 @@
         buy.disabled = false;
       };
       d.append(
-        el("h2", { id: "proH" }, "Honest PDF Pro"),
+        el("h2", { id: "proH", tabindex: "-1", autofocus: "" }, "Honest PDF Pro"),
         el("p", {}, "One payment, yours for good. No subscription, and everything you can do now stays free."),
         el("ul", { style: "margin:0 0 6px;padding-left:20px;line-height:1.7" },
           el("li", {}, "Scan paper into a PDF with your camera, with edges straightened"),
@@ -100,13 +100,87 @@
     const hb = document.getElementById("homeB"); if (hb) hb.prepend(el("button", { class: "line", id: "homeScan", onclick: () => { document.getElementById("homeD").close(); scan(); } }, "Scan paper"));
   });
   // a password field in the Save dialog (Pro)
-  window.pdfApp = { saveExtra: () => {
+  window.pdfApp = { pageButtons: (...a) => pageButtons(...a), saveExtra: () => {
     const ck = el("input", { type: "checkbox", id: "lockOn" }), pw = el("input", { type: "password", id: "lockPw", autocomplete: "new-password", "aria-label": "Password", placeholder: "Password" }), wrap = el("div", { hidden: "" }, pw);
     pw.style.marginTop = "8px";
     ck.onchange = async () => { if (ck.checked && !await needPro()) ck.checked = false; wrap.hidden = !ck.checked; if (ck.checked) pw.focus(); };
     return { el: el("div", {}, el("label", { class: "ck" }, ck, el("span", {}, "Lock with a password" + (pro ? "" : " (Pro)"))), wrap),
       get: () => ck.checked && pw.value ? { password: pw.value } : {} };
   } };
+
+  /* ---------- Adjust a page after it's scanned: corners, turn, color ---------- */
+  const css = document.createElement("style");
+  css.textContent = `#adjD{width:100vw;max-width:none;height:100%;max-height:none;margin:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);border-radius:0;background:#16191e;color:#f1f2f3;color-scheme:dark}
+#adjD[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#adjD .top{display:flex;align-items:center;gap:6px;padding:6px 8px}#adjD .top h2{flex:1;margin:0;font-size:18px;text-align:center}
+#adjD .stage{position:relative;display:grid;place-items:center;padding:28px;overflow:hidden;touch-action:none}
+#adjD canvas{max-width:100%;max-height:100%;display:block;box-shadow:0 4px 20px #0008}
+#adjD .stage>svg{position:absolute;overflow:visible;pointer-events:none}#adjD .stage>svg circle{pointer-events:all;cursor:grab;touch-action:none}
+#adjD .row{justify-content:center;padding:8px;gap:6px;flex-wrap:wrap}#adjD .row button{flex-direction:column;gap:2px;font-size:13px;height:56px;color:#f1f2f3}
+#adjD .row button:hover{background:#ffffff14}#adjD .row button[aria-pressed=true]{background:#ffd84a;color:#101418;font-weight:700}#adjD .go{background:#ffd84a;color:#101418}`;
+  document.head.append(css);
+  const MODES = { color: "none", gray: "grayscale(1) contrast(1.05)", bw: "grayscale(1) contrast(1.7) brightness(1.08)" };
+  const FULL = () => [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const ico = d => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "i"); s.innerHTML = d; return s; };
+  function adjust(img) {                     // img: { data, w, h } -> resolves { data, w, h, lines } or null
+    return new Promise(done => {
+      const st = { rot: 0, mode: "color", c: FULL() }, d = el("dialog", { id: "adjD", "aria-labelledby": "adjH" }), cv = el("canvas", { "aria-label": "Page" }), stage = el("div", { class: "stage" }, cv);
+      const NS = "http://www.w3.org/2000/svg", sv = document.createElementNS(NS, "svg"), poly = document.createElementNS(NS, "polygon"); poly.setAttribute("fill", "#ffd84a22"); poly.setAttribute("stroke", "#ffd84a"); poly.setAttribute("stroke-width", "2"); sv.append(poly);
+      const dots = [0, 1, 2, 3].map(i => { const c = document.createElementNS(NS, "circle"); c.setAttribute("r", "14"); c.setAttribute("fill", "#ffd84a"); c.setAttribute("stroke", "#101418"); c.setAttribute("stroke-width", "2"); c.dataset.i = i; sv.append(c); return c; });
+      stage.append(sv);
+      const pic = new Image(); pic.src = "data:image/jpeg;base64," + img.data;
+      const draw = () => {
+        const t = st.rot % 180, W = t ? img.h : img.w, H = t ? img.w : img.h, k = Math.min(1, 1400 / Math.max(W, H));
+        cv.width = Math.round(W * k); cv.height = Math.round(H * k); const g = cv.getContext("2d");
+        g.translate(cv.width / 2, cv.height / 2); g.rotate(st.rot * Math.PI / 180); const iw = img.w * k, ih = img.h * k; g.drawImage(pic, -iw / 2, -ih / 2, iw, ih);
+        cv.style.filter = MODES[st.mode]; requestAnimationFrame(frame);
+      };
+      const frame = () => {
+        const a = cv.getBoundingClientRect(), b = stage.getBoundingClientRect();
+        Object.assign(sv.style, { left: a.left - b.left + "px", top: a.top - b.top + "px", width: a.width + "px", height: a.height + "px" });
+        const P = st.c.map(([x, y]) => [x * a.width, y * a.height]); poly.setAttribute("points", P.map(q => q.join(",")).join(" "));
+        dots.forEach((c, i) => { c.setAttribute("cx", P[i][0]); c.setAttribute("cy", P[i][1]); });
+        bar(); 
+      };
+      let drag = null;
+      sv.addEventListener("pointerdown", e => { const i = e.target.dataset?.i; if (i == null) return; e.preventDefault(); drag = +i; e.target.setPointerCapture(e.pointerId); });
+      sv.addEventListener("pointermove", e => { if (drag == null) return; const a = cv.getBoundingClientRect(); st.c[drag] = [Math.min(1, Math.max(0, (e.clientX - a.left) / a.width)), Math.min(1, Math.max(0, (e.clientY - a.top) / a.height))]; frame(); });
+      sv.addEventListener("pointerup", () => drag = null); sv.addEventListener("pointercancel", () => drag = null);
+      const ro2 = new ResizeObserver(frame); ro2.observe(stage);
+      const tools = el("div", { class: "row" }), B = (label, d0, f, on) => { const b = el("button", { "aria-pressed": String(!!on), onclick: f }); b.append(ico(d0), label); return b; };
+      function bar() {
+        const full = JSON.stringify(st.c) === JSON.stringify(FULL());
+        tools.replaceChildren(
+          B("Turn", '<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>', () => { st.rot = (st.rot + 90) % 360; st.c = FULL(); draw(); }),
+          B("Edges", '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>', () => { st.c = full ? [[.06, .06], [.94, .06], [.94, .94], [.06, .94]] : FULL(); frame(); }, !full),
+          B("Color", '<circle cx="12" cy="12" r="8"/>', () => { st.mode = "color"; draw(); }, st.mode === "color"),
+          B("Gray", '<circle cx="12" cy="12" r="8" fill="currentColor" opacity=".45"/>', () => { st.mode = "gray"; draw(); }, st.mode === "gray"),
+          B("B&W", '<path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/><circle cx="12" cy="12" r="8"/>', () => { st.mode = "bw"; draw(); }, st.mode === "bw"));
+      }
+      const close = v => { ro2.disconnect(); d.close(); d.remove(); done(v); };
+      const use = el("button", { class: "go" }, "Done");
+      use.onclick = async () => {
+        use.disabled = true; use.textContent = "Working…";
+        try { close(await F.fix({ data: img.data, rot: st.rot, mode: st.mode, corners: JSON.stringify(st.c) === JSON.stringify(FULL()) ? [] : st.c })); }
+        catch (e) { say("That page couldn’t be adjusted.", 5000); use.disabled = false; use.textContent = "Done"; }
+      };
+      d.append(el("div", { class: "top" }, el("button", { onclick: () => close(null) }, "Cancel"), el("h2", { id: "adjH", tabindex: "-1", autofocus: "" }, "Adjust page"), use), stage, tools);
+      d.addEventListener("cancel", e => { e.preventDefault(); close(null); });
+      document.body.append(d); d.showModal(); bar();
+      pic.decode().then(draw, () => { say("That page couldn’t be loaded."); close(null); });
+    });
+  }
+  async function adjustPage(p) {
+    if (!await needPro()) return;
+    say("Getting the page ready…", 20000);
+    let img; try { img = await window.pdfEditor.pageImage(p.id); } catch { return say("That page couldn’t be loaded.", 5000); }
+    document.getElementById("toast").hidden = true;
+    const out = await adjust(img); if (!out) return;
+    try { await window.pdfEditor.replacePage(p.id, await scanToPdf([out])); say(img.objs ? "Page adjusted. Check that anything you added is still in the right spot." : "Page adjusted. Undo puts it back.", 5000); }
+    catch (e) { console.log("[pdf] adjust failed " + (e && e.stack)); say("That page couldn’t be adjusted.", 5000); }
+  }
+  window.pdfAdjustTest = adjust;
+  const pageButtons = (sel, B) => [B("Adjust", '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 12h6M12 9v6"/>', () => { document.getElementById("pgD").close(); adjustPage(sel[0]); }, sel.length !== 1)];
 
   /* ---------- PDFs sent from other apps ---------- */
   let last = "", at = 0;

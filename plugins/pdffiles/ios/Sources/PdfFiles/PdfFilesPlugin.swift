@@ -4,6 +4,7 @@ import Capacitor
 import PDFKit
 import Vision
 import VisionKit
+import CoreImage
 
 /// Files in and out of the app. Nothing here goes online.
 /// save  { name, data (base64), password? } -> { done }   opens the share sheet (Save to Files, Mail, Print, AirDrop...)
@@ -11,6 +12,8 @@ import VisionKit
 /// read  { url }                            -> { name, data }   a PDF that another app sent here with "Open in"
 /// scan  {}                                 -> { pages: [{ data (JPEG base64), w, h, lines: [{ t, x, y, w, h }] }] }
 ///        Apple's document camera, then on-device text recognition so the PDF can be searched. Boxes are 0-1, origin bottom left.
+/// fix   { data, rot (0/90/180/270 clockwise), corners? [[x,y] x4: top left, top right, bottom right, bottom left; 0-1 from top left,
+///         after turning], mode (color | gray | bw) } -> { data, w, h, lines }   a page fixed up after scanning
 @objc(PdfFilesPlugin)
 public class PdfFilesPlugin: CAPPlugin, CAPBridgedPlugin, VNDocumentCameraViewControllerDelegate {
     public let identifier = "PdfFilesPlugin"
@@ -19,7 +22,8 @@ public class PdfFilesPlugin: CAPPlugin, CAPBridgedPlugin, VNDocumentCameraViewCo
         CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "fix", returnType: CAPPluginReturnPromise)
     ]
     private let queue = DispatchQueue(label: "pdf.files", qos: .userInitiated)
     private var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("out", isDirectory: true) }
@@ -123,6 +127,45 @@ public class PdfFilesPlugin: CAPPlugin, CAPBridgedPlugin, VNDocumentCameraViewCo
                 }
             }
             call.resolve(["pages": pages])
+        }
+    }
+
+    private let ci = CIContext()
+
+    @objc func fix(_ call: CAPPluginCall) {
+        guard let text = call.getString("data"), let raw = Data(base64Encoded: text), let src = UIImage(data: raw)?.cgImage else { return call.reject("No picture") }
+        let rot = call.getInt("rot") ?? 0, mode = call.getString("mode") ?? "color"
+        let corners = (call.getArray("corners") ?? []).compactMap { ($0 as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } }
+        queue.async {
+            var img = CIImage(cgImage: src)
+            switch ((rot % 360) + 360) % 360 {                       // turned clockwise, as the preview shows it
+            case 90: img = img.oriented(.right)
+            case 180: img = img.oriented(.down)
+            case 270: img = img.oriented(.left)
+            default: break
+            }
+            img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+            let W = img.extent.width, H = img.extent.height
+            if corners.count == 4, corners.allSatisfy({ $0.count == 2 }) {
+                let v = { (c: [Double]) in CIVector(x: CGFloat(c[0]) * W, y: (1 - CGFloat(c[1])) * H) }   // Core Image counts from the bottom
+                if let f = CIFilter(name: "CIPerspectiveCorrection") {
+                    f.setValue(img, forKey: kCIInputImageKey)
+                    f.setValue(v(corners[0]), forKey: "inputTopLeft"); f.setValue(v(corners[1]), forKey: "inputTopRight")
+                    f.setValue(v(corners[2]), forKey: "inputBottomRight"); f.setValue(v(corners[3]), forKey: "inputBottomLeft")
+                    if let out = f.outputImage { img = out }
+                }
+            }
+            if mode == "gray" || mode == "bw", let f = CIFilter(name: "CIColorControls") {
+                f.setValue(img, forKey: kCIInputImageKey)
+                f.setValue(0, forKey: kCIInputSaturationKey)
+                f.setValue(mode == "bw" ? 1.7 : 1.05, forKey: kCIInputContrastKey)
+                f.setValue(mode == "bw" ? 0.08 : 0.02, forKey: kCIInputBrightnessKey)
+                if let out = f.outputImage { img = out }
+            }
+            let box = img.extent.integral
+            guard box.width >= 8, box.height >= 8, let cg = self.ci.createCGImage(img, from: box),
+                  let jpg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.75) else { return call.reject("The page couldn't be adjusted") }
+            call.resolve(["data": jpg.base64EncodedString(), "w": cg.width, "h": cg.height, "lines": Self.words(cg)])
         }
     }
 

@@ -16,6 +16,12 @@ addEventListener("pdf-ready", async () => {
     const scanned = await window.pdfScanToPdf([{ data: c2.toDataURL("image/jpeg").split(",")[1], w: 850, h: 1100, lines: [{ t: "Invoice 1042", x: .094, y: .875, w: .3, h: .04 }] }]);
     const sd = await window.pdfjsTest(scanned); if (!sd.includes("Invoice 1042")) throw new Error("scanned text is not searchable: " + sd);
     console.log("[pdf] scan to searchable PDF ok");
+    const c3 = document.createElement("canvas"); c3.width = 900; c3.height = 600; const g3 = c3.getContext("2d"); g3.fillStyle = "#fff"; g3.fillRect(0, 0, 900, 600); g3.fillStyle = "#000"; g3.fillRect(0, 0, 450, 600); g3.font = "bold 70px sans-serif"; g3.fillStyle = "#fff"; g3.fillText("HELLO", 60, 320);
+    const fx = await window.pdfFiles.fix({ data: c3.toDataURL("image/jpeg", .9).split(",")[1], rot: 90, mode: "gray", corners: [[0, 0], [1, 0], [1, .5], [0, .5]] });
+    const im3 = new Image(); im3.src = "data:image/jpeg;base64," + fx.data; await im3.decode(); const c4 = document.createElement("canvas"); c4.width = fx.w; c4.height = fx.h; const g4 = c4.getContext("2d"); g4.drawImage(im3, 0, 0);
+    const top = g4.getImageData(fx.w / 2, 4, 1, 1).data, bot = g4.getImageData(fx.w / 2, fx.h - 4, 1, 1).data;
+    if (!(fx.w === 600 && Math.abs(fx.h - 450) < 3 && top[0] < 60)) throw new Error("adjust: wrong turn or crop " + fx.w + "x" + fx.h + " top " + top[0] + " bottom " + bot[0]);
+    console.log("[pdf] adjust ok " + fx.w + "x" + fx.h + ", words: " + fx.lines.map(l => l.t).join(" "));
     const A = window.Capacitor.registerPlugin("App"); await A.getInfo();
     console.log("[pdf] selftest ok, " + bytes.length + " bytes");
     document.getElementById("save").click(); await wait(600); document.querySelector("#dlg .go").click();   // leaves the share sheet up for the screenshot
