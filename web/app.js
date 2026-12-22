@@ -87,7 +87,7 @@ async function toPdf(file) {
   pg.drawImage(await embed(d, im.url), { x: 0, y: 0, width: im.w * k, height: im.h * k });
   return d.save();
 }
-async function openFiles(files, how) {
+async function openFiles(files, how, opts) {
   files = [...files].filter(f => /pdf$|^image\//.test(f.type) || /\.pdf$/i.test(f.name)); if (!files.length) return toast('Choose a PDF, JPEG or PNG.');
   how ||= 'new'; if ($('homeD').open) $('homeD').close();
   const was = docId && dirty ? fileName : '';
@@ -97,7 +97,7 @@ async function openFiles(files, how) {
   if (how === 'new') {
     await leave(); Object.keys(M).filter(k => !got.includes(k)).forEach(unload);
     docId = uid(); dirty = false; await meta(docId, { opened: Date.now(), saved: 0 });
-    assets = {}; main = got[0]; fileName = files[0].name.replace(/\.\w+$/, '') + '.pdf'; S = { pages: got.flatMap(pagesOf), vals: {} }; isSample = false; sel = field = null; reset(); fit(); $('view').scrollTop = 0; keep();
+    assets = {}; main = got[0]; fileName = files[0].name.replace(/\.\w+$/, '') + '.pdf'; S = { pages: got.flatMap(pagesOf), vals: {} }; if (opts?.scan) S.scan = true; isSample = false; sel = field = null; reset(); fit(); $('view').scrollTop = 0; keep();
   } else { S.pages.push(...got.flatMap(pagesOf)); commit(); layout(); if ($('pgD').open) grid(); }
   setTool('move');
   if (how === 'new') { flush(); thumb(); }
@@ -357,6 +357,7 @@ function inspector() {
     const kids = [h('p', {}, isSample && tool === 'move' ? 'This is a sample to try. Tap Files to open your own PDF or photo.' : HINT[tool])];
     const pk = { draw: 'ink', box: 'shape', oval: 'shape', line: 'shape', arrow: 'shape', mark: 'mark', cover: 'cover', check: 'tick', x: 'tick' }[tool];
     if (pk) { const q = pref[pk], set = k => v => { q[k] = v; inspector(); }; kids.push(h('div', { class: 'row' }, ...colors(q.color, set('color'), pk === 'mark' ? MARKS : pk === 'cover' ? ['#ffffff', '#101418'] : COLORS), ...(q.sw ? [hr(), ...step('Thickness', q.sw, set('sw'), .5, 20, q.sw < 2 ? .5 : 1)] : []))); }
+    if (tool === 'move') { const x = window.pdfApp?.idleRow?.(); if (x) { if (x.dataset.hint) kids[0].textContent = x.dataset.hint; kids.push(x); } }
     return I.replaceChildren(...kids);
   }
   const ch = f => v => { f(v); commit(); objs(p); inspector(); }, kids = [], row = [];
@@ -409,18 +410,28 @@ function grid() {
 function grid1() {
   [...$('grid').children].forEach((b, n) => b.setAttribute('aria-pressed', String(pick.has(S.pages[n].id)))); const n = pick.size, on = q => pick.has(q.id), done = () => { const st = $('grid').scrollTop; commit(); layout(); grid(); $('grid').scrollTop = st; };
   const B = (l, d, f, dis, c) => h('button', { onclick: f, disabled: dis, class: c }, icon(d), l), P = S.pages;
+  $('pgHint').textContent = !n ? 'Tap a page to select it, then pick what to do.' : n === 1 ? '1 page selected' : n + ' pages selected';
+  $('pgAll').textContent = n === P.length ? 'Clear' : 'Select all';
   $('pgB').replaceChildren(
     B('Earlier', '<path d="M15 5l-7 7 7 7"/>', () => { for (let i = 1; i < P.length; i++) if (on(P[i]) && !on(P[i - 1])) [P[i], P[i - 1]] = [P[i - 1], P[i]]; done(); }, !n || P.slice(0, n).every(on)),
     B('Later', '<path d="M9 5l7 7-7 7"/>', () => { for (let i = P.length - 2; i >= 0; i--) if (on(P[i]) && !on(P[i + 1])) [P[i], P[i + 1]] = [P[i + 1], P[i]]; done(); }, !n || P.slice(-n).every(on)),
     B('Rotate', '<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>', () => { P.filter(on).forEach(p => { const H = size(p)[1]; p.rot = (p.rot + 90) % 360; p.objs.forEach(o => { [o.cx, o.cy] = [H - o.cy, o.cx]; o.a = (o.a + 90) % 360; }); const e = pel[p.id]; if (e) e._fl = e._lr = e._ln = null; }); done(); }, !n),
     B('Copy', '<path d="M8 8h12v12H8zM16 8V4H4v12h4"/>', () => { S.pages = P.flatMap(p => { if (!on(p)) return [p]; const c = clone(p); c.id = uid(); c.objs.forEach(o => o.id = uid()); return [p, c]; }); done(); }, !n),
-    B('Delete', '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>', () => { S.pages = P.filter(p => !on(p)); done(); }, !n || n === P.length, 'bad'),
+    B(n && n === P.length ? 'Delete file' : 'Delete', '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>', () => { if (n === P.length) return deleteCurrent(); S.pages = P.filter(p => !on(p)); done(); }, !n, 'bad'),
     B('Extract', '<path d="M12 4v11M8 11l4 4 4-4M5 20h14"/>', () => saveDlg(P.filter(on)), !n), hr(),
     ...(window.pdfApp?.pageButtons?.(P.filter(on), B) || []),
     B('Add file', '<path d="M6 3h8l4 4v14H6zM12 11v6M9 14h6"/>', () => { how = 'add'; $('fOpen').click(); }),
     B('Blank page', '<path d="M6 3h12v18H6z"/>', async () => { const d = await L.PDFDocument.create(); const last = P.map(on).lastIndexOf(true), at = last < 0 ? P.length : last + 1; d.addPage(size(P[at - 1])); const id = await addSource(await d.save(), 'Blank'); S.pages.splice(at, 0, ...pagesOf(id)); done(); }));
 }
-$('pagesBtn').onclick = () => { if (!S.pages.length) return; select(null); pick.clear(); $('pgD').showModal(); grid(); }; $('pgX').onclick = () => $('pgD').close();
+$('pagesBtn').onclick = () => { if (!S.pages.length) return; select(null); pick.clear(); if (S.pages.length === 1) pick.add(S.pages[0].id); $('pgD').showModal(); grid(); };
+$('pgAll').onclick = () => { if (pick.size === S.pages.length) pick.clear(); else S.pages.forEach(p => pick.add(p.id)); grid1(); };
+async function deleteCurrent() {
+  if (!await ask('Delete ' + fileName + '?', 'It’s removed from this app. Copies you already saved to Files, Mail or elsewhere aren’t affected.', [['Cancel', 0], ['Delete', 1, 'go']])) return;
+  if ($('pgD').open) $('pgD').close();
+  if (docId) await forget(docId); docId = null; dirty = false; for (const k in M) unload(k); store('cur', null);
+  if (!(docs[0] && await show(docs[0].id))) await sample(); fit(); $('view').scrollTop = 0; setTool('move'); toast('Deleted');
+}
+function currentPage() { const r = V.getBoundingClientRect(); let best = S.pages[0], d = 1e9; for (const p of S.pages) { const b = pel[p.id]?.getBoundingClientRect(); if (!b) continue; const v = Math.abs(b.top + b.height / 2 - (r.top + r.height / 2)); if (v < d) { d = v; best = p; } } return best; } $('pgX').onclick = () => $('pgD').close();
 
 /* ---------- writing the PDF ---------- */
 const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
@@ -585,7 +596,7 @@ addEventListener('keydown', e => {
   else if (sel && k.startsWith('arrow')) { e.preventDefault(); const [p, o] = find(sel), n = e.shiftKey ? 10 : 1; o.cx += (k === 'arrowright') * n - (k === 'arrowleft') * n; o.cy += (k === 'arrowdown') * n - (k === 'arrowup') * n; commit(); objs(p); }
 });
 
-try { let ok = false; try { ok = await restore(); } catch (e) { console.warn('draft', e); } if (!ok) { for (const k in M) delete M[k]; await sample(); } fit(); setTool('move'); window.pdfjsTest = async b => { const k = pdfjs.getDocument({ data: b, wasmUrl: WASM }), t = await (await (await k.promise).getPage(1)).getTextContent(); k.destroy(); return t.items.map(i => i.str).join(' '); }; window.pdfEditor = { open: openFiles, toast, home: openHome,
+try { let ok = false; try { ok = await restore(); } catch (e) { console.warn('draft', e); } if (!ok) { for (const k in M) delete M[k]; await sample(); } fit(); setTool('move'); window.pdfjsTest = async b => { const k = pdfjs.getDocument({ data: b, wasmUrl: WASM }), t = await (await (await k.promise).getPage(1)).getTextContent(); k.destroy(); return t.items.map(i => i.str).join(' '); }; window.pdfEditor = { open: openFiles, toast, home: openHome, deleteDoc: () => deleteCurrent(), currentPage: () => currentPage()?.id, state: () => ({ scan: !!S.scan && !isSample, pages: S.pages.length }), refresh: () => inspector(),
   pageImage: async id => { const p = S.pages.find(q => q.id === id), [pg, rotation] = await view(p), v1 = pg.getViewport({ scale: 1, rotation }), k = Math.min(220 / 72, Math.sqrt(9e6 / (v1.width * v1.height))), vp = pg.getViewport({ scale: k, rotation }), c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); await pg.render({ canvas: c, viewport: vp, intent: 'print' }).promise; const u = c.toDataURL('image/jpeg', .88); c.width = 0; return { data: u.slice(u.indexOf(',') + 1), w: Math.round(vp.width), h: Math.round(vp.height), objs: p.objs.length }; },
   replacePage: async (id, bytes) => { const p = S.pages.find(q => q.id === id); if (!p) return; const sid = await addSource(bytes, 'Adjusted page'), H0 = size(p); Object.assign(p, { src: sid, i: 0, rot: 0 }); const H1 = size(p), kx = H1[0] / H0[0], ky = H1[1] / H0[1]; p.objs.forEach(o => { o.cx *= kx; o.cy *= ky; }); const e = pel[p.id]; if (e) { e._k = 0; e._fl = e._lr = e._ln = null; e._rot = -1; } commit(); layout(); if ($('pgD').open) grid(); },
  build: () => build(S.pages, false) }; dispatchEvent(new Event('pdf-ready')); }
