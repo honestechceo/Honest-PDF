@@ -82,10 +82,29 @@
     return d.save();
   }
   window.pdfScanToPdf = scanToPdf;
+  function scanHelp() {
+    let n = 0; try { n = +localStorage.getItem("pdf-scanhelp") || 0; } catch {}
+    if (n >= 2) return Promise.resolve();
+    try { localStorage.setItem("pdf-scanhelp", String(n + 1)); } catch {}
+    return new Promise(done => {
+      const d = el("dialog", { "aria-labelledby": "shH" });
+      d.append(el("h2", { id: "shH", tabindex: "-1", autofocus: "" }, "How scanning works"),
+        el("ol", { style: "margin:0 0 6px;padding-left:22px;line-height:1.6" },
+          el("li", {}, "Hold your phone over the page. It snaps the picture by itself, or tap the round button."),
+          el("li", {}, "Scan more pages if you need to."),
+          el("li", {}, "Tap the blue ✓ at the top right when you’re done.")),
+        el("p", {}, "The ✕ at the top left throws the scan away."),
+        el("div", { class: "acts" }, el("button", { class: "go", onclick: () => d.close() }, "Got it")));
+      d.onclose = () => { d.remove(); done(); };
+      document.body.append(d); d.showModal();
+    });
+  }
+  const gone = () => say("Scan thrown away. Next time, tap the blue ✓ at the top right to keep it.", 6000);
   async function scan() {
     if (!await needPro()) return;
+    await scanHelp();
     let r; try { r = await F.scan(); } catch (e) { return say(String(e?.message || "").includes("can't scan") ? "This device can’t scan documents." : "The scan didn’t work. Try again.", 5000); }
-    if (!r.pages?.length) return;
+    if (!r.pages?.length) return gone();
     say("Making your PDF…", 60000);
     try {
       const d = new Date(), name = "Scan " + d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(":", ".") + ".pdf";
@@ -182,8 +201,9 @@
   window.pdfAdjustTest = adjust;
   async function morePages() {           // scan more pages onto the end of this document
     if (!await needPro()) return;
+    await scanHelp();
     let r; try { r = await F.scan(); } catch { return say("The scan didn’t work. Try again.", 5000); }
-    if (!r.pages?.length) return;
+    if (!r.pages?.length) return gone();
     try { await window.pdfEditor.open([new File([await scanToPdf(r.pages)], "Scan.pdf", { type: "application/pdf" })], "add"); say(r.pages.length === 1 ? "Page added." : r.pages.length + " pages added."); }
     catch { say("Those pages couldn’t be added.", 5000); }
   }
