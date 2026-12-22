@@ -82,6 +82,7 @@
     return d.save();
   }
   window.pdfScanToPdf = scanToPdf;
+  F.addListener("scanProgress", e => say(e.done < e.total ? "Reading page " + (e.done + 1) + " of " + e.total + "…" : "Making your PDF…", 60000));
   function scanHelp() {
     let n = 0; try { n = +localStorage.getItem("pdf-scanhelp") || 0; } catch {}
     if (n >= 2) return Promise.resolve();
@@ -90,10 +91,10 @@
       const d = el("dialog", { "aria-labelledby": "shH" });
       d.append(el("h2", { id: "shH", tabindex: "-1", autofocus: "" }, "How scanning works"),
         el("ol", { style: "margin:0 0 6px;padding-left:22px;line-height:1.6" },
-          el("li", {}, "Hold your phone over the page. It snaps the picture by itself, or tap the round button."),
+          el("li", {}, "Hold your phone over the page. It takes the picture by itself, and keeps taking more while a page is in view."),
           el("li", {}, "Scan more pages if you need to."),
-          el("li", {}, "Tap the blue ✓ at the top right when you’re done.")),
-        el("p", {}, "The ✕ at the top left throws the scan away."),
+          el("li", {}, "Tap the blue ✓ at the top right as soon as you have your pages.")),
+        el("p", {}, "Got an extra copy? Tap the little page picture at the bottom left to delete it before you tap ✓. The ✕ at the top left throws the whole scan away."),
         el("div", { class: "acts" }, el("button", { class: "go", onclick: () => d.close() }, "Got it")));
       d.onclose = () => { d.remove(); done(); };
       document.body.append(d); d.showModal();
