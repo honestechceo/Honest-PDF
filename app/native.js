@@ -82,7 +82,7 @@
     return d.save();
   }
   window.pdfScanToPdf = scanToPdf;
-  F.addListener("scanProgress", e => say(e.done < e.total ? "Reading page " + (e.done + 1) + " of " + e.total + "…" : "Making your PDF…", 60000));
+  try { F.addListener("scanProgress", e => say(e.done < e.total ? "Reading page " + (e.done + 1) + " of " + e.total + "…" : "Making your PDF…", 60000)); } catch {}
   function scanHelp() {
     let n = 0; try { n = +localStorage.getItem("pdf-scanhelp") || 0; } catch {}
     if (n >= 2) return Promise.resolve();
@@ -130,7 +130,8 @@
 
   /* ---------- Adjust a page after it's scanned: corners, turn, color ---------- */
   const css = document.createElement("style");
-  css.textContent = `#adjD{width:100vw;max-width:none;height:100%;max-height:none;margin:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);border-radius:0;background:#16191e;color:#f1f2f3;color-scheme:dark}
+  css.textContent = `#adjD{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#adjD h2:focus{outline:none}#adjD canvas{pointer-events:none}#adjD .stage>svg *{pointer-events:none!important}
+#adjD{width:100vw;max-width:none;height:100%;max-height:none;margin:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);border-radius:0;background:#16191e;color:#f1f2f3;color-scheme:dark}
 #adjD[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 #adjD .top{display:flex;align-items:center;gap:6px;padding:6px 8px}#adjD .top h2{flex:1;margin:0;font-size:18px;text-align:center}
 #adjD .stage{position:relative;display:grid;place-items:center;padding:28px;overflow:hidden;touch-action:none}
@@ -145,8 +146,8 @@
   function adjust(img) {                     // img: { data, w, h } -> resolves { data, w, h, lines } or null
     return new Promise(done => {
       const st = { rot: 0, mode: "color", c: FULL() }, d = el("dialog", { id: "adjD", "aria-labelledby": "adjH" }), cv = el("canvas", { "aria-label": "Page" }), stage = el("div", { class: "stage" }, cv);
-      const NS = "http://www.w3.org/2000/svg", sv = document.createElementNS(NS, "svg"), poly = document.createElementNS(NS, "polygon"); poly.setAttribute("fill", "#ffd84a22"); poly.setAttribute("stroke", "#ffd84a"); poly.setAttribute("stroke-width", "2"); sv.append(poly);
-      const dots = [0, 1, 2, 3].map(i => { const c = document.createElementNS(NS, "circle"); c.setAttribute("r", "14"); c.setAttribute("fill", "#ffd84a"); c.setAttribute("stroke", "#101418"); c.setAttribute("stroke-width", "2"); c.dataset.i = i; sv.append(c); return c; });
+      const NS = "http://www.w3.org/2000/svg", sv = document.createElementNS(NS, "svg"), poly = document.createElementNS(NS, "polygon"); poly.setAttribute("fill", "none"); poly.setAttribute("stroke", "#ffd84a"); poly.setAttribute("stroke-width", "2"); sv.append(poly);
+      const dots = [0, 1, 2, 3].map(i => { const c = document.createElementNS(NS, "circle"); c.setAttribute("r", "13"); c.setAttribute("fill", "#ffd84a"); c.setAttribute("stroke", "#101418"); c.setAttribute("stroke-width", "2"); c.dataset.i = i; sv.append(c); return c; });
       stage.append(sv);
       const pic = new Image(); pic.src = "data:image/jpeg;base64," + img.data;
       const draw = () => {
@@ -163,9 +164,16 @@
         bar(); 
       };
       let drag = null;
-      sv.addEventListener("pointerdown", e => { const i = e.target.dataset?.i; if (i == null) return; e.preventDefault(); drag = +i; e.target.setPointerCapture(e.pointerId); });
-      sv.addEventListener("pointermove", e => { if (drag == null) return; const a = cv.getBoundingClientRect(); st.c[drag] = [Math.min(1, Math.max(0, (e.clientX - a.left) / a.width)), Math.min(1, Math.max(0, (e.clientY - a.top) / a.height))]; frame(); });
-      sv.addEventListener("pointerup", () => drag = null); sv.addEventListener("pointercancel", () => drag = null);
+      stage.addEventListener("pointerdown", e => {
+        const a = cv.getBoundingClientRect(); let best = -1, bd = 56;
+        st.c.forEach(([x, y], i) => { const d = Math.hypot(a.left + x * a.width - e.clientX, a.top + y * a.height - e.clientY); if (d < bd) { bd = d; best = i; } });
+        if (best < 0) return; e.preventDefault(); drag = best; stage.setPointerCapture(e.pointerId);
+        dots[best].setAttribute("r", "18");
+      });
+      stage.addEventListener("pointermove", e => { if (drag == null) return; const a = cv.getBoundingClientRect(); st.c[drag] = [Math.min(1, Math.max(0, (e.clientX - a.left) / a.width)), Math.min(1, Math.max(0, (e.clientY - a.top) / a.height))]; frame(); });
+      const up = () => { if (drag != null) dots[drag].setAttribute("r", "13"); drag = null; };
+      stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+      stage.addEventListener("contextmenu", e => e.preventDefault());
       const ro2 = new ResizeObserver(frame); ro2.observe(stage);
       const tools = el("div", { class: "row" }), B = (label, d0, f, on) => { const b = el("button", { "aria-pressed": String(!!on), onclick: f }); b.append(ico(d0), label); return b; };
       function bar() {
