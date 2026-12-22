@@ -89,7 +89,7 @@
     say("Making your PDF…", 60000);
     try {
       const d = new Date(), name = "Scan " + d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(":", ".") + ".pdf";
-      await window.pdfEditor.open([new File([await scanToPdf(r.pages)], name, { type: "application/pdf" })]);
+      await window.pdfEditor.open([new File([await scanToPdf(r.pages)], name, { type: "application/pdf" })], "new", { scan: true });
     } catch (e) { console.log("[pdf] scan failed " + (e && e.stack)); say("The scan couldn’t be turned into a PDF.", 5000); }
   }
   ready.then(() => {
@@ -100,7 +100,7 @@
     const hb = document.getElementById("homeB"); if (hb) hb.prepend(el("button", { class: "line", id: "homeScan", onclick: () => { document.getElementById("homeD").close(); scan(); } }, "Scan paper"));
   });
   // a password field in the Save dialog (Pro)
-  window.pdfApp = { pageButtons: (...a) => pageButtons(...a), saveExtra: () => {
+  window.pdfApp = { idleRow: () => idleRow(), pageButtons: (...a) => pageButtons(...a), saveExtra: () => {
     const ck = el("input", { type: "checkbox", id: "lockOn" }), pw = el("input", { type: "password", id: "lockPw", autocomplete: "new-password", "aria-label": "Password", placeholder: "Password" }), wrap = el("div", { hidden: "" }, pw);
     pw.style.marginTop = "8px";
     ck.onchange = async () => { if (ck.checked && !await needPro()) ck.checked = false; wrap.hidden = !ck.checked; if (ck.checked) pw.focus(); };
@@ -180,6 +180,23 @@
     catch (e) { console.log("[pdf] adjust failed " + (e && e.stack)); say("That page couldn’t be adjusted.", 5000); }
   }
   window.pdfAdjustTest = adjust;
+  async function morePages() {           // scan more pages onto the end of this document
+    if (!await needPro()) return;
+    let r; try { r = await F.scan(); } catch { return say("The scan didn’t work. Try again.", 5000); }
+    if (!r.pages?.length) return;
+    try { await window.pdfEditor.open([new File([await scanToPdf(r.pages)], "Scan.pdf", { type: "application/pdf" })], "add"); say(r.pages.length === 1 ? "Page added." : r.pages.length + " pages added."); }
+    catch { say("Those pages couldn’t be added.", 5000); }
+  }
+  // right under the toolbar hint, while looking at a scan: the things people want next
+  const idleRow = () => {
+    const st = window.pdfEditor?.state?.(); if (!st?.scan) return null;
+    const B2 = (label, d0, f, cls) => { const b = el("button", { class: cls || "line", onclick: f }); b.append(ico(d0), label); return b; };
+    const row = el("div", { class: "row", style: "flex-wrap:wrap;overflow:visible;gap:6px", "data-hint": "Your scan is ready. Tap Save to keep a copy, or:" },
+      B2("Adjust", '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>', () => { const id = window.pdfEditor.currentPage(); if (id) adjustPage({ id }); }),
+      B2("Scan more", '<path d="M12 5v14M5 12h14"/>', morePages),
+      B2("Delete", '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>', () => window.pdfEditor.deleteDoc(), "line bad"));
+    return row;
+  };
   const pageButtons = (sel, B) => [B("Adjust", '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 12h6M12 9v6"/>', () => { document.getElementById("pgD").close(); adjustPage(sel[0]); }, sel.length !== 1)];
 
   /* ---------- PDFs sent from other apps ---------- */

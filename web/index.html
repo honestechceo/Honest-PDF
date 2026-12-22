@@ -24,7 +24,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 <style>
 header{display:flex;align-items:center;gap:2px;padding:max(6px,env(safe-area-inset-top,0px)) max(8px,env(safe-area-inset-right,0px)) 6px max(8px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line)}
 header h1{font-size:16px;font-weight:700;margin:0 6px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media(max-width:560px){header button{padding:0 6px;min-width:40px}header .w{display:none}header button.go{padding:0 14px}}
+@media(max-width:560px){header button{padding:0 6px;min-width:40px;gap:4px}header h1{font-size:14px;margin:0 2px}header button.go{padding:0 14px}}@media(max-width:350px){header .w{display:none}}
 </style>
 <header>
 <button id="open" aria-label="Files"><svg class="i" viewBox="0 0 24 24"><path d="M3 18V5h6l2 3h10v10z"/></svg><span class="w">Files</span></button>
@@ -98,14 +98,14 @@ dialog label{display:block;font-size:15px}dialog label.ck{display:flex;gap:12px;
 #grid button{flex-direction:column;padding:8px;height:auto;border-radius:12px;font-size:14px;justify-content:flex-start;background:none}
 #grid button[aria-pressed=true]{background:var(--hi);color:#101418;font-weight:700}
 .th{position:relative;background:#fff;box-shadow:0 1px 4px #0005;overflow:hidden;pointer-events:none}.th canvas{width:100%;height:100%;display:block}
-#pgD .bar,#homeD .bar{padding:8px;border-top:1px solid var(--line)}#homeD .bar .row{justify-content:center;gap:8px}#homeD .bar button{padding:0 18px}
+#pgD .bar,#homeD .bar{padding:8px;border-top:1px solid var(--line)}#pgB{flex-wrap:wrap;justify-content:center;overflow:visible}#pgB hr{display:none}.pgt{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 6px 6px;font-size:15px;color:var(--dim)}.pgt button{min-height:36px;font-size:14px;white-space:nowrap;flex:none}#homeD .bar .row{justify-content:center;gap:8px}#homeD .bar button{padding:0 18px}
 .tabs{display:flex;gap:4px;padding:0 12px 8px;border-bottom:1px solid var(--line)}.tabs button{flex:1;border-radius:10px;font-weight:700;color:var(--dim)}.tabs button[aria-selected=true]{background:var(--hi);color:#101418}
 #docs{overflow:auto;padding:6px 8px}.dr{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line)}.do{flex:1;justify-content:flex-start;gap:12px;padding:8px;text-align:left;height:auto}.dt{width:48px;height:62px;flex:none;background:#fff;box-shadow:0 1px 3px #0004;overflow:hidden}.dt img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}.dn{display:grid;gap:2px}.dn b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dn small{font-size:14px;color:var(--dim)}.dx{color:var(--dim)}.de{color:var(--dim);padding:24px 12px;margin:0;text-align:center}#pgD .bar button{flex-direction:column;gap:2px;font-size:13px;height:54px}
 #pad{width:100%;height:190px;background:#fff;border:1px solid var(--line);border-radius:12px;touch-action:none;display:block;cursor:crosshair}
 #toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:12px;font-size:15px;width:max-content;max-width:calc(100vw - 32px);z-index:9}
 </style>
 <dialog id="homeD" aria-labelledby="homeH"><div class="top"><h2 id="homeH">Files</h2><button id="homeX">Close</button></div><div class="tabs" role="tablist"><button role="tab" id="tabP" aria-selected="true">In progress</button><button role="tab" id="tabR" aria-selected="false">Recent</button></div><div id="docs"></div><div class="bar"><div class="row" id="homeB"><button class="go" id="homeOpen">Open a file</button></div></div></dialog>
-<dialog id="pgD" aria-label="Pages"><div class="top"><h2>Pages</h2><button id="pgX">Done</button></div><div id="grid"></div><div class="bar"><div class="row" id="pgB"></div></div></dialog>
+<dialog id="pgD" aria-label="Pages"><div class="top"><h2>Pages</h2><button id="pgX">Done</button></div><div id="grid"></div><div class="bar"><div class="pgt"><span id="pgHint"></span><button id="pgAll" class="line">Select all</button></div><div class="row" id="pgB"></div></div></dialog>
 <dialog id="sgD" aria-labelledby="sgH"><h2 id="sgH">Sign here</h2><canvas id="pad" aria-label="Signature area"></canvas><div class="acts" id="sgA"></div></dialog>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
