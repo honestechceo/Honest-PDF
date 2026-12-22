@@ -113,20 +113,25 @@ public class PdfFilesPlugin: CAPPlugin, CAPBridgedPlugin, VNDocumentCameraViewCo
     }
 
     public func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
-        controller.dismiss(animated: true)
-        guard let call = scanCall else { return }
+        // close the camera first, then take the pages one at a time in the background:
+        // auto-capture can collect many full-size photos, and holding them all at once froze the phone
+        guard let call = scanCall else { return controller.dismiss(animated: true) }
         scanCall = nil
-        let images = (0..<scan.pageCount).map { scan.imageOfPage(at: $0) }
-        queue.async {
-            var pages: [[String: Any]] = []
-            for img in images {
-                autoreleasepool {
-                    let small = Self.fit(img, max: 2200)
-                    guard let cg = small.cgImage, let jpg = small.jpegData(compressionQuality: 0.72) else { return }
-                    pages.append(["data": jpg.base64EncodedString(), "w": cg.width, "h": cg.height, "lines": Self.words(cg)])
+        let total = scan.pageCount
+        notifyListeners("scanProgress", data: ["done": 0, "total": total])
+        controller.dismiss(animated: true) {
+            self.queue.async {
+                var pages: [[String: Any]] = []
+                for i in 0..<total {
+                    autoreleasepool {
+                        let small = Self.fit(scan.imageOfPage(at: i), max: 2200)
+                        guard let cg = small.cgImage, let jpg = small.jpegData(compressionQuality: 0.72) else { return }
+                        pages.append(["data": jpg.base64EncodedString(), "w": cg.width, "h": cg.height, "lines": Self.words(cg)])
+                    }
+                    self.notifyListeners("scanProgress", data: ["done": i + 1, "total": total])
                 }
+                call.resolve(["pages": pages])
             }
-            call.resolve(["pages": pages])
         }
     }
 
