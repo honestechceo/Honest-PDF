@@ -260,6 +260,21 @@ function editLine(p, e, l) {
 
 /* ---------- pointer work ---------- */
 let act = null;
+const lp = h('div', { id: 'loupe', hidden: true, 'aria-hidden': 'true' }); document.body.append(lp); let lw = null;
+function loupe(ev, e, o) {
+  if (ev.pointerType === 'mouse') return;
+  if (lp.hidden) {                         // a still copy of the page, plus the overlay
+    const c = e.firstChild, cc = document.createElement('canvas'); cc.width = c.width; cc.height = c.height; try { cc.getContext('2d').drawImage(c, 0, 0); } catch { }
+    cc.style.cssText = `position:absolute;left:0;top:0;width:${e.offsetWidth}px;height:${e.offsetHeight}px`;
+    lw = h('div', { style: `position:absolute;left:0;top:0;width:${e.offsetWidth}px;height:${e.offsetHeight}px;transform-origin:0 0;background:#fff` }, cc, e.lastChild.cloneNode(true));
+    lw.querySelectorAll('.hd').forEach(x => x.remove()); lp.replaceChildren(lw); lp.hidden = false;
+  }
+  const R = 70, K = 2.5, r = e.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  lw.style.transform = `translate(${R - x * K}px,${R - y * K}px) scale(${K})`;
+  lp.style.left = Math.min(innerWidth - 2 * R - 4, Math.max(4, ev.clientX - R)) + 'px'; lp.style.top = (ev.clientY - 2 * R - 70 < 4 ? ev.clientY + 60 : ev.clientY - 2 * R - 70) + 'px';
+  const d = lw.querySelector(`[data-o="${o.id}"]`); if (d) { const n = draw(o); n.classList.add('sel'); d.replaceWith(n); }
+}
+const unloupe = () => { lp.hidden = true; lp.replaceChildren(); lw = null; };
 function at(e, ev) { const r = e.getBoundingClientRect(); return [(ev.clientX - r.left) / z, (ev.clientY - r.top) / z]; }
 function wire(e) {
   const page = () => S.pages.find(p => p.id === e.dataset.id), ov = e.lastChild;
@@ -271,19 +286,19 @@ function wire(e) {
   });
   ov.addEventListener('pointermove', ev => {
     if (!act || act.e !== e) return; const [x, y] = at(e, ev), o = act.o;
-    if (act.kind === 'shift') { if (!act.on && Math.hypot(x - act.x, y - act.y) * z < 4) return; act.on = 1; const [W, H] = size(act.p); o.cx = Math.min(W, Math.max(0, act.o0.cx + x - act.x)); o.cy = Math.min(H, Math.max(0, act.o0.cy + y - act.y)); pose(act.d, o); }
+    if (act.kind === 'shift') { if (!act.on && Math.hypot(x - act.x, y - act.y) * z < 4) return; act.on = 1; const [W, H] = size(act.p); o.cx = Math.min(W, Math.max(0, act.o0.cx + x - act.x)); o.cy = Math.min(H, Math.max(0, act.o0.cy + y - act.y)); pose(act.d, o); loupe(ev, e, o); }
     else if (act.kind === 'size') {
       act.on = 1; const [dx, dy] = rot(x - act.x, y - act.y, -o.a), b = act.o0; Object.assign(o, clone(b));
       if (o.t === 'box' || o.k === 'line' || o.k === 'arrow') resize(o, Math.max(4, b.w + dx), Math.max(o.t === 'box' ? 4 : 0, b.h + dy));
       else { const k = Math.max(.1, (b.w + dx) / b.w, o.t === 'text' ? 0 : (b.h + dy) / b.h); if (o.t === 'text') { o.size = Math.min(200, Math.max(4, Math.round(b.size * k * 2) / 2)); measure(o); } else { resize(o, b.w * k, b.h * k); if (o.sw) o.sw = r2(b.sw * k); } }
-      const n = draw(o); n.classList.add('sel'); n.append(h('div', { class: 'hd' })); act.d.replaceWith(n); act.d = n;
+      const n = draw(o); n.classList.add('sel'); n.append(h('div', { class: 'hd' })); act.d.replaceWith(n); act.d = n; loupe(ev, e, o);
     } else {
       const ce = ev.getCoalescedEvents?.() || []; if (tool === 'draw') act.pts.push(...(ce.length ? ce : [ev]).map(c => at(e, c))); else act.pts[1] = [x, y];
       const n = make(act); if (n) { const d = draw(n); act.el ? act.el.replaceWith(d) : ov.append(d); act.el = d; }
     }
   });
   const end = ev => {
-    if (!act || act.e !== e) return; const A = act; act = null;
+    if (!act || act.e !== e) return; const A = act; act = null; unloupe();
     if (A.o) { if (ev.type === 'pointercancel') { Object.assign(A.o, A.o0); return objs(A.p); } if (A.on) { A.p.objs.length && commit(); objs(A.p); inspector(); skip = Date.now(); } return; }
     A.el?.remove(); if (ev.type === 'pointercancel') return;
     const o = make(A); if (!o || (A.kind !== 'draw' && Math.max(o.w, o.h) * z < 8)) return;
@@ -369,7 +384,16 @@ function inspector() {
     const fill = o.t === 'box' && o.fill; row.push(...colors(fill || o.color, ch(v => { fill ? o.fill = v : o.color = v; }), o.op ? MARKS : COLORS)); if (o.sw) row.push(hr(), ...step('Thickness', o.sw, ch(v => o.sw = v), .5, 30, o.sw < 2 ? .5 : 1));
   } else row.push(h('p', {}, 'Drag to move. Pull the blue dot to resize.'));
   const acts = h('div', { class: 'row' }, h('button', { class: 'line', onclick: () => select(null) }, 'Done'), h('button', { onclick: () => { const c = clone(o); c.id = uid(); c.cx += 14; c.cy += 14; p.objs.push(c); commit(); select(c.id); } }, 'Duplicate'), h('button', { onclick: ch(() => { o.a = mod(o.a + 90, 360); }) }, 'Turn'), h('button', { class: 'bad', onclick: del }, 'Delete'));
-  I.replaceChildren(...kids, h('div', { class: 'row' }, ...row), acts); if (foc) $('tx')?.focus();
+  let t1, t2, moved = false;
+  const stop = () => { clearTimeout(t1); clearInterval(t2); if (moved) { moved = false; commit(); } };
+  const nudge = (dx, dy, lab, d0) => h('button', { 'aria-label': 'Move ' + lab, onpointerdown: e => {
+    e.preventDefault(); stop(); let n = 0;
+    const go = () => { const k = n++ > 12 ? 4 : 1, [W, H] = size(p); o.cx = Math.min(W, Math.max(0, o.cx + dx * k)); o.cy = Math.min(H, Math.max(0, o.cy + dy * k)); moved = true; const el = pel[p.id]?.lastChild.querySelector(`[data-o="${o.id}"]`); if (el) pose(el, o); };
+    go(); t1 = setTimeout(() => t2 = setInterval(go, 60), 350);
+  }, onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onclick: e => e.preventDefault() }, icon(d0));
+  const pad = h('div', { class: 'row' }, h('span', { style: 'font-size:14px;color:var(--dim);padding:0 4px' }, 'Move'),
+    nudge(-1, 0, 'left', '<path d="M15 5l-7 7 7 7"/>'), nudge(0, -1, 'up', '<path d="M5 15l7-7 7 7"/>'), nudge(0, 1, 'down', '<path d="M5 9l7 7 7-7"/>'), nudge(1, 0, 'right', '<path d="M9 5l7 7-7 7"/>'));
+  I.replaceChildren(...kids, h('div', { class: 'row' }, ...row), pad, acts); if (foc) $('tx')?.focus();
 }
 function del() { const [p, o] = find(sel); if (!o) return; p.objs.splice(p.objs.indexOf(o), 1); sel = null; commit(); objs(p); inspector(); }
 let ih = 0; const ro = new ResizeObserver(() => { const n = $('insp').offsetHeight; if (ih) V.scrollTop += n - ih; ih = n; }); ro.observe($('insp'));
