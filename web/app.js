@@ -301,6 +301,7 @@ function wire(e) {
     if (!act || act.e !== e) return; const A = act; act = null; unloupe();
     if (A.o) { if (ev.type === 'pointercancel') { Object.assign(A.o, A.o0); return objs(A.p); } if (A.on) { A.p.objs.length && commit(); objs(A.p); inspector(); skip = Date.now(); } return; }
     A.el?.remove(); if (ev.type === 'pointercancel') return;
+    if (A.kind === 'draw') A.pts = smooth(A.pts, 1.2 / z);
     const o = make(A); if (!o || (A.kind !== 'draw' && Math.max(o.w, o.h) * z < 8)) return;
     A.p.objs.push(o); commit(); if (['box', 'oval', 'line', 'arrow'].includes(A.kind)) { setTool('move'); select(o.id); } else objs(A.p); skip = Date.now();
   };
@@ -315,6 +316,14 @@ function wire(e) {
   });
 }
 let skip = 0;
+function smooth(l, gap = 1.6) {
+  if (l.length < 3) return l;
+  let a = [l[0]]; for (const q of l) { const b = a.at(-1); if (Math.hypot(q[0] - b[0], q[1] - b[1]) >= gap) a.push(q); }
+  if (a.at(-1) !== l.at(-1)) a.push(l.at(-1)); if (a.length < 3) return a;
+  a = a.map((q, i) => i === 0 || i === a.length - 1 ? q : [(a[i - 1][0] + 2 * q[0] + a[i + 1][0]) / 4, (a[i - 1][1] + 2 * q[1] + a[i + 1][1]) / 4]);
+  for (let k = 0; k < 2; k++) { const o = [a[0]]; for (let i = 0; i < a.length - 1; i++) { const [p0, p1] = [a[i], a[i + 1]]; o.push([.75 * p0[0] + .25 * p1[0], .75 * p0[1] + .25 * p1[1]], [.25 * p0[0] + .75 * p1[0], .25 * p0[1] + .75 * p1[1]]); } o.push(a.at(-1)); a = o; }
+  return a;
+}
 function make(A) {
   const id = A.id ??= uid(), q = A.pts; if (A.kind !== 'draw' && !q[1]) return null;
   const xs = q.map(a => a[0]), ys = q.map(a => a[1]), x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, hh = Math.max(...ys) - y, b = { id, cx: x + w / 2, cy: y + hh / 2, w, h: hh, a: 0 };
@@ -414,7 +423,7 @@ function signature() {
   const use = o => { pending = { ...o, color: pref.ink.color }; d.close(); setTool('sign'); };
   $('sgA').replaceChildren(last ? h('button', { class: 'line', onclick: () => use(last) }, 'Use last one') : null ?? '', h('button', { class: 'line', onclick: () => { st = []; paintS(); } }, 'Clear'), h('button', { class: 'line', onclick: () => d.close() }, 'Cancel'), h('button', {
     class: 'go', onclick: () => {
-      const q = st.flat(); if (q.length < 2) return; const xs = q.map(a => a[0]), ys = q.map(a => a[1]), x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x || 1, hh = Math.max(...ys) - y || 1, f = Math.min(170 / w, 60 / hh);
+      st = st.map(l => smooth(l)); const q = st.flat(); if (q.length < 2) return; const xs = q.map(a => a[0]), ys = q.map(a => a[1]), x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x || 1, hh = Math.max(...ys) - y || 1, f = Math.min(170 / w, 60 / hh);
       const o = { t: 'path', k: 'ink', pts: st.map(l => l.map(a => [+((a[0] - x) / w).toFixed(4), +((a[1] - y) / hh).toFixed(4)])), w: w * f, h: hh * f, sw: r2(Math.max(.9, 2.6 * f)) }; try { localStorage.setItem('pdfed-sig', JSON.stringify(o)); } catch { } use(o);
     }
   }, 'Use')); paintS();
